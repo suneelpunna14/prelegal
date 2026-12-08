@@ -86,8 +86,9 @@ pnpm-debug.log*
 
 # Frontend testing
 coverage/
-/playwright-report/
-/test-results/
+playwright-report/
+test-results/
+blob-report/
 /blob-report/
 /playwright/.cache/
 
