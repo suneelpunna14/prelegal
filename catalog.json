@@ -1,0 +1,66 @@
+{
+  "source": "https://github.com/CommonPaper",
+  "license": "CC BY 4.0",
+  "templates": [
+    {
+      "name": "Mutual Non-Disclosure Agreement (Cover Page)",
+      "description": "Cover page for the Common Paper Mutual NDA, capturing deal-specific terms such as the purpose, effective date, confidentiality term, governing law and party signatures. Used together with the Mutual NDA Standard Terms.",
+      "filename": "Mutual-NDA-coverpage.md"
+    },
+    {
+      "name": "Mutual Non-Disclosure Agreement (Standard Terms)",
+      "description": "Standard terms for a mutual NDA allowing both parties to share confidential information for a stated purpose, covering use and protection obligations, exceptions, compelled disclosure, term and return of information.",
+      "filename": "Mutual-NDA.md"
+    },
+    {
+      "name": "Cloud Service Agreement",
+      "description": "Common Paper standard Cloud Service Agreement for SaaS providers and customers, covering service access and use, restrictions, fees and payment, privacy and security, warranties, indemnification, limitation of liability, and term and termination.",
+      "filename": "CSA.md"
+    },
+    {
+      "name": "Service Level Agreement",
+      "description": "Common Paper Service Level Agreement supplementing a cloud service agreement, defining target uptime and response times, how availability is measured, and the service credits owed when targets are missed.",
+      "filename": "sla.md"
+    },
+    {
+      "name": "Data Processing Agreement",
+      "description": "Common Paper Data Processing Agreement setting out how a provider processes customer personal data as a processor or subprocessor, including GDPR-style obligations, subprocessors, security measures, data subject requests, breach notification and international transfers.",
+      "filename": "DPA.md"
+    },
+    {
+      "name": "Design Partner Agreement",
+      "description": "Common Paper standard Design Partner Agreement giving an early-stage partner access to a product in development in exchange for feedback, covering product access, feedback ownership, confidentiality, intellectual property, warranty disclaimers and term.",
+      "filename": "design-partner-agreement.md"
+    },
+    {
+      "name": "Professional Services Agreement",
+      "description": "Common Paper standard Professional Services Agreement for services delivered under statements of work (SOWs), covering performance of services, deliverables and intellectual property, fees, warranties, indemnification, liability limits and termination.",
+      "filename": "psa.md"
+    },
+    {
+      "name": "Partnership Agreement",
+      "description": "Common Paper standard Partnership Agreement for business partnerships between a company and a partner, covering each party's obligations, feedback, fees and payment, trademark licensing, escalation procedure, confidentiality, liability and termination.",
+      "filename": "Partnership-Agreement.md"
+    },
+    {
+      "name": "Business Associate Agreement",
+      "description": "Common Paper standard Business Associate Agreement under HIPAA, governing how a provider (business associate) may use, disclose and safeguard protected health information (PHI), including breach reporting and obligations on termination.",
+      "filename": "BAA.md"
+    },
+    {
+      "name": "Software License Agreement",
+      "description": "Common Paper standard Software License Agreement for licensing on-premise or downloadable software, covering the license grant and restrictions, support, fees, warranties, indemnification, limitation of liability and term.",
+      "filename": "Software-License-Agreement.md"
+    },
+    {
+      "name": "Pilot Agreement",
+      "description": "Common Paper standard Pilot Agreement allowing a customer to evaluate a product for a limited pilot period, covering access for evaluation purposes, restrictions, feedback, confidentiality, disclaimers and termination.",
+      "filename": "Pilot-Agreement.md"
+    },
+    {
+      "name": "AI Addendum",
+      "description": "Common Paper Standard AI Addendum supplementing a customer agreement for products with AI features, addressing use of AI services, ownership of input and output, model training restrictions and related responsibilities.",
+      "filename": "AI-Addendum.md"
+    }
+  ]
+}
