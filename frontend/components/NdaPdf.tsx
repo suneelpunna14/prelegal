@@ -1,0 +1,170 @@
+import { Document, Link, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
+import { marked, type Token, type Tokens } from "marked";
+import type { ReactNode } from "react";
+
+/**
+ * Renders the filled-in Mutual NDA as a PDF document. The Markdown is tokenized
+ * with `marked` (the same parser behind the on-screen preview) and each token is
+ * mapped to a react-pdf primitive, covering what the Common Paper templates use:
+ * headings, paragraphs, ordered and task lists, tables, emphasis, links and
+ * `<label>` hints.
+ */
+export function NdaPdf({ coverPage, standardTerms }: { coverPage: string; standardTerms: string }) {
+  return (
+    <Document title="Mutual Non-Disclosure Agreement" creator="Prelegal">
+      {[coverPage, standardTerms].map((markdown, i) => (
+        <Page key={i} size="LETTER" style={styles.page}>
+          {marked.lexer(markdown).map((token, j) => (
+            <Block key={j} token={token} />
+          ))}
+        </Page>
+      ))}
+    </Document>
+  );
+}
+
+function Block({ token }: { token: Token }): ReactNode {
+  switch (token.type) {
+    case "heading": {
+      const { depth, tokens } = token as Tokens.Heading;
+      return <Text style={depth === 1 ? styles.h1 : depth === 2 ? styles.h2 : styles.h3}>{renderInline(tokens)}</Text>;
+    }
+    case "paragraph":
+      return <Text style={styles.paragraph}>{renderInline((token as Tokens.Paragraph).tokens)}</Text>;
+    case "text": // a tight list item's content
+      return <Text>{renderInline([token])}</Text>;
+    case "list":
+      return <List list={token as Tokens.List} />;
+    case "table":
+      return <Table table={token as Tokens.Table} />;
+    default:
+      return null;
+  }
+}
+
+function List({ list }: { list: Tokens.List }) {
+  const start = typeof list.start === "number" ? list.start : 1;
+  return (
+    <View style={styles.list}>
+      {list.items.map((item, i) => {
+        const marker = item.task ? (item.checked ? "[X]" : "[  ]") : list.ordered ? `${start + i}.` : "•";
+        return (
+          <View key={i} style={styles.listItem}>
+            <Text style={styles.listMarker}>{marker}</Text>
+            <View style={styles.listBody}>
+              {item.tokens
+                .filter((child) => child.type !== "checkbox")
+                .map((child, j) => (
+                  <Block key={j} token={child} />
+                ))}
+            </View>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+function Table({ table }: { table: Tokens.Table }) {
+  const rows = [table.header, ...table.rows];
+  // wrap={false} keeps the signature block on a single page.
+  return (
+    <View style={styles.table} wrap={false}>
+      {rows.map((cells, i) => (
+        <View key={i} style={styles.tableRow}>
+          {cells.map((cell, j) => (
+            <View key={j} style={[styles.tableCell, j === 0 ? styles.tableLabelCell : {}]}>
+              <Text style={cell.header ? styles.bold : {}}>{renderInline(cell.tokens)}</Text>
+            </View>
+          ))}
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/**
+ * Maps inline tokens to text runs. The templates' inline HTML tags are dropped and
+ * the text they wrap takes the matching style (as in the preview's CSS).
+ */
+function renderInline(tokens: Token[] = []): ReactNode[] {
+  let tagStyle: Style | undefined;
+  return tokens.map((token, i) => {
+    if (token.type === "html") {
+      tagStyle = token.text.startsWith("</")
+        ? undefined
+        : INLINE_TAG_STYLES.find(([tag]) => tag.test(token.text))?.[1];
+      return null;
+    }
+    const node = inlineNode(token, i);
+    return tagStyle ? (
+      <Text key={i} style={tagStyle}>
+        {node}
+      </Text>
+    ) : (
+      node
+    );
+  });
+}
+
+function inlineNode(token: Token, key: number): ReactNode {
+  switch (token.type) {
+    case "strong":
+      return <Text key={key} style={styles.bold}>{renderInline((token as Tokens.Strong).tokens)}</Text>;
+    case "em":
+      return <Text key={key} style={styles.italic}>{renderInline((token as Tokens.Em).tokens)}</Text>;
+    case "link": {
+      const link = token as Tokens.Link;
+      return (
+        <Link key={key} src={link.href} style={styles.link}>
+          {renderInline(link.tokens)}
+        </Link>
+      );
+    }
+    case "br":
+      return "\n";
+    case "text": {
+      const text = token as Tokens.Text;
+      return text.tokens ? <Text key={key}>{renderInline(text.tokens)}</Text> : decodeEntities(text.text);
+    }
+    default:
+      return "text" in token ? decodeEntities(String(token.text)) : null;
+  }
+}
+
+/** Template text may contain HTML entities, which react-pdf would print literally. */
+function decodeEntities(text: string): string {
+  return text
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&");
+}
+
+const styles = StyleSheet.create({
+  page: { paddingVertical: 54, paddingHorizontal: 60, fontFamily: "Times-Roman", fontSize: 10.5, lineHeight: 1.45 },
+  h1: { fontFamily: "Times-Bold", fontSize: 18, textAlign: "center", marginBottom: 14 },
+  h2: { fontFamily: "Times-Bold", fontSize: 12, marginTop: 6, marginBottom: 6 },
+  h3: { fontFamily: "Times-Bold", fontSize: 11.5, marginTop: 10, marginBottom: 3 },
+  paragraph: { marginBottom: 6 },
+  bold: { fontFamily: "Times-Bold" },
+  italic: { fontFamily: "Times-Italic" },
+  link: { color: "#1d4ed8", textDecoration: "none" },
+  label: { fontSize: 8.5, color: "#6b7280" },
+  list: { marginBottom: 6 },
+  listItem: { flexDirection: "row", marginBottom: 5 },
+  listMarker: { width: 22 },
+  listBody: { flex: 1 },
+  table: { marginVertical: 10, borderTopWidth: 1, borderLeftWidth: 1, borderColor: "#9ca3af" },
+  tableRow: { flexDirection: "row" },
+  tableCell: { flex: 1, minHeight: 26, padding: 5, borderRightWidth: 1, borderBottomWidth: 1, borderColor: "#9ca3af" },
+  tableLabelCell: { flex: 0.8 },
+});
+
+type Style = (typeof styles)[keyof typeof styles];
+
+const INLINE_TAG_STYLES: [RegExp, Style][] = [
+  [/^<label\b/i, styles.label],
+  [/^<span class="coverpage_link"/i, styles.bold],
+];
