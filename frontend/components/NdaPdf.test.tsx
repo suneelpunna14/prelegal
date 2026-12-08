@@ -1,14 +1,16 @@
+import path from "node:path";
 import { renderToBuffer } from "@react-pdf/renderer";
 import { beforeAll, describe, expect, it } from "vitest";
 import { defaultNdaValues, fillCoverPage, type NdaValues } from "@/lib/nda";
 import { loadMutualNdaTemplates } from "@/lib/templates";
 import { pdfPages, pdfText } from "@/test/pdfText";
-import { NdaPdf } from "./NdaPdf";
+import { NdaPdf, registerNdaFonts } from "./NdaPdf";
 
 let coverPage: string;
 let standardTerms: string;
 
 beforeAll(async () => {
+  registerNdaFonts(path.resolve(import.meta.dirname, "../public/fonts"));
   ({ coverPage, standardTerms } = await loadMutualNdaTemplates());
 });
 
@@ -99,6 +101,37 @@ describe("NdaPdf", () => {
     expect(text).toContain(sentences[0].slice(0, 60));
     expect(text).toContain(sentences.at(-1)!.slice(0, 60));
   });
+
+  it("embeds a font that draws Polish, Cyrillic, Greek and Vietnamese text", async () => {
+    const intl = await pdfText(
+      await render({
+        ...values,
+        governingLaw: "Québec — “curly” ‘quotes’ € § © ™ № …",
+        party1: { name: "Łukasz Żółć", title: "Prezes", company: "Spółka z o.o.", noticeAddress: "ul. Długa 1, Kraków" },
+        party2: { name: "Иван Петров", title: "Директор", company: "Ελληνική Εταιρεία", noticeAddress: "Nguyễn Văn Đức, Hà Nội" },
+      }),
+    );
+    for (const s of [
+      "Québec — “curly” ‘quotes’ € § © ™ № …",
+      "Łukasz Żółć",
+      "Spółka z o.o.",
+      "ul. Długa 1, Kraków",
+      "Иван Петров",
+      "Директор",
+      "Ελληνική Εταιρεία",
+      "Nguyễn Văn Đức, Hà Nội",
+    ]) {
+      expect(intl).toContain(s);
+    }
+  }, 30_000);
+
+  it("draws the symbols the form treats as supported, and not CJK", async () => {
+    // (µ is left out: the font shares one glyph with Greek μ, so it extracts as μ.)
+    const sample = "£ ¥ ® ½ ± ° ¶ † ‡ ‰ ′ ″ ‹ › ₹ ₽ ₩ ₪ Київ Ǆ ȷ ˚";
+    const text = await pdfText(await render({ ...values, purpose: `${sample} 株` }));
+    expect(text).toContain(sample);
+    expect(text).not.toContain("株"); // the limitation the form warns about
+  }, 30_000);
 
   it("renders a PDF with only the defaults", async () => {
     const defaultsText = await pdfText(await render(defaultNdaValues));

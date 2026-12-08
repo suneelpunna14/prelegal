@@ -97,8 +97,36 @@ function years(count: number): string {
   return `${count} year${count === 1 ? "" : "s"}`;
 }
 
-/** Formats an ISO date (YYYY-MM-DD) as e.g. "December 8, 2026", independent of time zone. */
+/** Earliest and latest years accepted for the effective date. */
+export const MIN_YEAR = 1900;
+export const MAX_YEAR = 2199;
+
+/**
+ * True for a real calendar date written as YYYY-MM-DD within MIN_YEAR..MAX_YEAR.
+ * Browsers' date inputs accept 5- and 6-digit years, and `Date` silently rolls
+ * over impossible days such as February 30, so both are rejected here.
+ */
+export function isValidIsoDate(isoDate: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
+  if (!match) return false;
+  const [year, month, day] = match.slice(1).map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return (
+    year >= MIN_YEAR &&
+    year <= MAX_YEAR &&
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day
+  );
+}
+
+/**
+ * Formats an ISO date (YYYY-MM-DD) as e.g. "December 8, 2026", independent of time
+ * zone. Returns "" for anything that is not a valid date, so callers fall back to
+ * the template placeholder instead of printing "Invalid Date".
+ */
 export function formatDate(isoDate: string): string {
+  if (!isValidIsoDate(isoDate)) return "";
   return new Date(`${isoDate}T00:00:00Z`).toLocaleDateString("en-US", {
     year: "numeric",
     month: "long",
@@ -135,7 +163,7 @@ export function fillCoverPage(template: string, values: NdaValues): string {
     );
 
   fill(PLACEHOLDER.purpose, inline(values.purpose));
-  fill(PLACEHOLDER.effectiveDate, values.effectiveDate && formatDate(values.effectiveDate));
+  fill(PLACEHOLDER.effectiveDate, formatDate(values.effectiveDate));
   fill(PLACEHOLDER.governingLaw, inline(values.governingLaw));
   fill(PLACEHOLDER.jurisdiction, inline(values.jurisdiction));
   replacements.set(PLACEHOLDER.modifications, paragraphs(values.modifications) || "None.");
@@ -153,4 +181,67 @@ export function fillCoverPage(template: string, values: NdaValues): string {
   }
 
   return replaceAll(template, replacements);
+}
+
+/** A form field that can carry a validation error, e.g. "governingLaw" or "party1.company". */
+export type NdaField =
+  | "purpose"
+  | "effectiveDate"
+  | "governingLaw"
+  | "jurisdiction"
+  | `${"party1" | "party2"}.${keyof Party}`;
+
+export type NdaErrors = Partial<Record<NdaField, string>>;
+
+/** Party details a signable MNDA needs; Title is optional. */
+const REQUIRED_PARTY_FIELDS: { field: keyof Party; label: string }[] = [
+  { field: "company", label: "company" },
+  { field: "name", label: "print name" },
+  { field: "noticeAddress", label: "notice address" },
+];
+
+/**
+ * Checks that every field the cover page needs is filled in, so a downloaded MNDA
+ * never contains template placeholders. Returns one message per invalid field;
+ * an empty object means the agreement is complete.
+ */
+export function validateNda(values: NdaValues): NdaErrors {
+  const errors: NdaErrors = {};
+  const blank = (text: string) => !text.trim();
+
+  if (blank(values.purpose)) errors.purpose = "Enter the purpose of the MNDA.";
+  if (blank(values.effectiveDate)) errors.effectiveDate = "Enter the effective date.";
+  else if (!isValidIsoDate(values.effectiveDate))
+    errors.effectiveDate = `Enter a valid date between ${MIN_YEAR} and ${MAX_YEAR}.`;
+  if (blank(values.governingLaw)) errors.governingLaw = "Enter the state whose laws govern the MNDA.";
+  if (blank(values.jurisdiction)) errors.jurisdiction = "Enter the city or county and state of the courts.";
+
+  for (const key of ["party1", "party2"] as const) {
+    const n = key === "party1" ? 1 : 2;
+    for (const { field, label } of REQUIRED_PARTY_FIELDS) {
+      if (blank(values[key][field])) errors[`${key}.${field}`] = `Enter Party ${n}'s ${label}.`;
+    }
+  }
+  return errors;
+}
+
+/**
+ * Characters the PDF's embedded font (Noto Serif) can draw: Latin with all its
+ * extensions and diacritics, Greek, Cyrillic, Vietnamese, and common punctuation,
+ * currency and legal symbols. Anything else (e.g. Chinese, Japanese, Korean,
+ * Arabic, Hebrew, Devanagari, emoji) would print as an empty box.
+ */
+const PDF_SUPPORTED = /[\t\n\r -~ -ͯͰ-ϿЀ-ԯḀ-ỿ -⁤₠-⃀№™]/u;
+
+/** The distinct characters in the user's input that the PDF font cannot draw, in order of appearance. */
+export function unsupportedPdfCharacters(values: NdaValues): string[] {
+  const text = [
+    values.purpose,
+    values.governingLaw,
+    values.jurisdiction,
+    values.modifications,
+    ...Object.values(values.party1),
+    ...Object.values(values.party2),
+  ].join("");
+  return [...new Set([...text].filter((char) => !PDF_SUPPORTED.test(char)))];
 }

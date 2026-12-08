@@ -101,6 +101,83 @@ test.describe("Mutual NDA creator", () => {
     expect(errors).toEqual([]);
   });
 
+  test("blocks downloading an incomplete agreement and points to the missing fields", async ({ page }) => {
+    const errors = trackErrors(page);
+    await page.goto("/");
+    let downloaded = false;
+    page.on("download", () => (downloaded = true));
+
+    await page.getByRole("button", { name: "Download PDF" }).click();
+
+    await expect(page.getByRole("main").getByRole("alert")).toHaveText("Complete 8 required fields before downloading the PDF.");
+    await expect(page.getByRole("textbox", { name: /governing law/i })).toBeFocused();
+    await expect(page.getByRole("textbox", { name: /governing law/i })).toHaveAttribute("aria-invalid", "true");
+    await expect(page.getByText("Enter Party 2's notice address.")).toBeVisible();
+
+    await fillAll(page);
+    await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
+    expect(downloaded).toBe(false);
+    expect(errors).toEqual([]);
+  });
+
+  test("renders Polish, Cyrillic and Greek names in the downloaded PDF", async ({ page }) => {
+    const errors = trackErrors(page);
+    await page.goto("/");
+    await fillAll(page);
+    const p1 = partyGroup(page, "Party 1");
+    await p1.getByRole("textbox", { name: "Print name" }).fill("Łukasz Żółć");
+    await p1.getByRole("textbox", { name: "Company" }).fill("Spółka z o.o.");
+    await partyGroup(page, "Party 2").getByRole("textbox", { name: "Print name" }).fill("Иван Петров");
+    await page.getByRole("textbox", { name: /jurisdiction/i }).fill("Αθήνα");
+    await expect(page.getByRole("main").getByRole("status")).toHaveCount(0);
+
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("button", { name: "Download PDF" }).click(),
+    ]);
+    const text = await pdfText(await readFile((await download.path())!));
+    for (const s of ["Łukasz Żółć", "Spółka z o.o.", "Иван Петров", "Jurisdiction: Αθήνα"]) expect(text).toContain(s);
+    expect(errors).toEqual([]);
+  });
+
+  test("warns before downloading text the PDF font cannot draw", async ({ page }) => {
+    await page.goto("/");
+    await partyGroup(page, "Party 2").getByRole("textbox", { name: "Company" }).fill("株式会社テスト");
+    await expect(page.getByRole("main").getByRole("status")).toContainText("株 式 会 社 テ ス ト");
+  });
+
+  test("lets the effective date be cleared, and requires it again", async ({ page }) => {
+    await page.goto("/");
+    await fillAll(page);
+    const date = page.getByLabel(/effective date/i);
+
+    await date.fill("");
+    await expect(date).toHaveValue("");
+    await expect(preview(page)).toContainText("[Today’s date]");
+
+    await page.getByRole("button", { name: "Download PDF" }).click();
+    await expect(page.getByRole("main").getByRole("alert")).toHaveText("Complete 1 required field before downloading the PDF.");
+    await expect(date).toBeFocused();
+  });
+
+  test("never prints 'Invalid Date' when a long year is typed", async ({ page, isMobile }) => {
+    test.skip(isMobile, "mobile browsers use a native date picker");
+    await page.goto("/");
+    await fillAll(page);
+    const date = page.getByLabel(/effective date/i);
+
+    await date.click();
+    await page.keyboard.press("Home");
+    await date.pressSequentially("0505202612"); // month, day, then a 6-digit year
+
+    await expect(preview(page)).not.toContainText("Invalid Date");
+    const value = await date.inputValue();
+    if (value && !/^\d{4}-/.test(value)) {
+      await page.getByRole("button", { name: "Download PDF" }).click();
+      await expect(page.getByText("Enter a valid date between 1900 and 2199.")).toBeVisible();
+    }
+  });
+
   test("shows hostile input as plain text", async ({ page }) => {
     const errors = trackErrors(page);
     await page.goto("/");

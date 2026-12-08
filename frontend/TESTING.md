@@ -4,7 +4,7 @@
 
 | Command | What it runs |
 |---|---|
-| `npm test` | Vitest: unit, component and PDF tests (~10 s) |
+| `npm test` | Vitest: unit, component and PDF tests (~15–20 s) |
 | `npm run test:e2e` | Playwright: end-to-end tests in Chromium, desktop and mobile viewports |
 | `npm run test:all` | Both of the above |
 | `npm run lint` / `npx tsc --noEmit` / `npm run build` | Static checks and production build |
@@ -12,17 +12,21 @@
 First-time setup for end-to-end tests: `npx playwright install chromium`. Playwright reuses a dev
 server already running on port 3000, or starts one.
 
+Node v23.4.0 has a bug where `TextDecoder("ascii").decode()` returns a Buffer, which stops
+fontkit recognising the embedded PDF font in Node. `test/setup.ts` works around it only when the
+bug is detected; browsers are unaffected. Prefer a current LTS release of Node.
+
 ### What is covered
 
 | File | Scope |
 |---|---|
-| `lib/nda.test.ts` | Cover page filling: every placeholder, 1–10 year terms and pluralisation, exactly one option checked per term group, both parties and blank parties, signature/date rows left blank, whitespace-only and multi-line input, Windows line endings, non-ASCII text, Markdown/HTML injection (links, headings, lists, code, emphasis, images, raw HTML), template-drift detection, date formatting |
+| `lib/nda.test.ts` | Cover page filling: every placeholder, 1–10 year terms and pluralisation, exactly one option checked per term group, both parties and blank parties, signature/date rows left blank, whitespace-only and multi-line input, Windows line endings, non-ASCII text, Markdown/HTML injection (links, headings, lists, code, emphasis, images, raw HTML), template-drift detection. Date validation (malformed, impossible, out-of-range years) and formatting without "Invalid Date". Required-field validation. Detection of characters the PDF font can't draw |
 | `lib/templates.test.ts` | Templates load from `../templates`, line endings normalised, every placeholder the form fills still exists |
-| `components/NdaPdf.test.tsx` | Generated PDF text, extracted with pdfjs: every entered value present, term checkboxes, HTML entities decoded, template tags and Markdown escapes removed, standard terms complete and on a later page, defaults-only PDF |
-| `components/NdaForm.test.tsx` | Typing into every field, clearing, date change, radio switching and disabled year selects, 1–10 year options stored as numbers, party fields kept separate, submit never navigates, every input has an accessible name |
+| `components/NdaPdf.test.tsx` | Generated PDF text, extracted with pdfjs: every entered value present, term checkboxes, HTML entities decoded, template tags and Markdown escapes removed, standard terms complete and on a later page, defaults-only PDF. Embedded font draws Polish, Cyrillic, Greek, Vietnamese text and common symbols (and not CJK, which the form warns about) |
+| `components/NdaForm.test.tsx` | Typing into every field, clearing, date change, radio switching and disabled year selects, 1–10 year options stored as numbers, party fields kept separate, submit never navigates, every input has an accessible name. Required fields marked, errors shown next to fields and linked with `aria-describedby`, date picker limited to supported years |
 | `components/NdaPreview.test.tsx` | Cover page + standard terms rendered, checked state of term boxes, user input shown as text (no `img`/`script`/`b` elements), Common Paper link |
-| `components/NdaCreator.test.tsx` | Effective date defaults to the *local* date (including late evening), live preview updates, download filename and contents, busy state, error message and retry |
-| `e2e/nda-creator.spec.ts` | Real browser: loads with no console errors, every field reflected in the preview, downloaded PDF contains the entered terms, hostile input stays inert, keyboard-only use, no horizontal scrolling on desktop and mobile |
+| `components/NdaCreator.test.tsx` | Effective date defaults to the *local* date (including late evening), rolls over at midnight, keeps a picked date, can be cleared, never shows "Invalid Date". Download blocked until required fields are complete, with a summary, per-field errors and focus on the first invalid field. Unsupported-character warning. Live preview updates, download filename, contents and font registration, busy state, error message and retry |
+| `e2e/nda-creator.spec.ts` | Real browser: loads with no console errors, every field reflected in the preview, downloaded PDF contains the entered terms, incomplete form blocked, Polish/Cyrillic/Greek names in the downloaded PDF (font served from `/fonts`), CJK warning, clearing the date, typing a 6-digit year, hostile input stays inert, keyboard-only use, no horizontal scrolling on desktop and mobile |
 
 `test/pdfText.ts` is a shared helper that extracts text from a PDF for assertions.
 
@@ -35,10 +39,10 @@ PDFs rendered and inspected visually.
 | # | Scenario | Steps | Expected | Result |
 |---|---|---|---|---|
 | M1 | Happy path | Fill every field, choose 2-year MNDA term and perpetual confidentiality, download | Preview and PDF match the form; standard terms follow the cover page; ~1 s to generate | ✅ Pass. 4-page PDF, 15 KB, 0.8 s. Signature table moves to page 2 on its own (kept unsplit by design) |
-| M2 | Blank fields | Clear Purpose, leave governing law, jurisdiction and parties blank, download | Either blocked with a message, or clearly incomplete | ⚠️ Downloads with literal `[Fill in state]` etc. and empty signature cells; no warning (issue 1) |
-| M3 | Invalid dates | Type a 5–6 digit year into the date picker | Rejected or ignored | ❌ Preview and PDF show **"Invalid Date"** (issue 2) |
-| M4 | Clear the date | Clear the effective date field | Field stays empty or shows a placeholder | ⚠️ Immediately refills with today (issue 4) |
-| M5 | Non-Latin text | Polish, Cyrillic and Japanese names/addresses; `Québec — “curly” € ✓` | Rendered correctly in the PDF | ❌ Polish, Cyrillic and Japanese text is **garbled** in the PDF; `✓` silently dropped. Accented Latin, curly quotes and € are fine. Preview is correct (issue 3) |
+| M2 | Blank fields | Clear Purpose, leave governing law, jurisdiction and parties blank, download | Blocked with a message | ✅ Fixed. Download is blocked; a summary ("Complete 8 required fields…"), red per-field messages, and focus on the first missing field. Errors clear live as fields are filled |
+| M3 | Invalid dates | Type a 5–6 digit year into the date picker | Rejected or ignored | ✅ Fixed. The preview keeps the placeholder; download is blocked with "Enter a valid date between 1900 and 2199." |
+| M4 | Clear the date | Clear the effective date field | Field stays empty or shows a placeholder | ✅ Fixed. Stays empty, preview shows `[Today’s date]`, download asks for a date. The default also rolls over at midnight |
+| M5 | Non-Latin text | Polish, Cyrillic, Greek and Japanese names/addresses; `Québec — “curly” € ✓` | Rendered correctly in the PDF | ✅ Fixed for Latin, Polish, Cyrillic, Greek and Vietnamese (embedded Noto Serif, checked visually). Chinese, Japanese, Korean, Hebrew, emoji and `✓` aren't covered: the app shows a warning listing those characters (issue 9) |
 | M6 | Long input | 60-sentence purpose, 25 modifications, long name/title/address | Wraps cleanly, nothing lost | ✅ Mostly. 5-page PDF, all text present. An unbroken 80-character string overflows its table cell and the page edge (issue 8). react-pdf auto-hyphenates words ("Unit-ed States") |
 | M7 | Repeated clicks | Click Download three times quickly | One download | ⚠️ Unconfirmed. The button disables while busy (automated test), but a scripted triple click (forced, so it skips Playwright's checks) gave three downloads. Recheck by hand; low impact |
 | M8 | Responsive layout | Pixel 7 and iPad viewports | Form and preview stack, no horizontal scroll | ✅ Pass, 0 px overflow |
@@ -48,21 +52,23 @@ PDFs rendered and inspected visually.
 | M12 | Keyboard only | Tab/Shift+Tab/arrow keys through the form | All controls reachable and operable | ✅ Pass (also automated) |
 | M13 | Browser extensions | Load with ColorZilla (adds `cz-shortcut-listen` to `<body>`) | No hydration error | ✅ Fixed in 5410386 |
 
-## Open issues (code review + manual testing)
+## Issues (code review + manual testing)
 
-Ranked most severe first. "Verified" means reproduced in the running app.
+"Verified" means reproduced in the running app.
 
-1. **Incomplete agreements download without warning** (verified, M2). No required fields or
-   validation; placeholders such as `[Fill in state]` end up in the PDF. `lib/nda.ts:129`,
-   `components/NdaForm.tsx`, `components/NdaCreator.tsx:77`.
-2. **"Invalid Date" in the agreement** (verified, M3). `formatDate` (`lib/nda.ts:101`) doesn't
-   validate; Chrome's date input accepts 5–6 digit years.
-3. **Non-Latin text garbled in the PDF** (verified, M5). The built-in Times fonts
-   (`components/NdaPdf.tsx:146`) only cover Latin-1; names like "Łukasz Żółć" or "Иван Петров"
-   print as gibberish in a document meant to be signed. Fix: embed a Unicode font with
-   `Font.register`.
-4. **Effective date can't be cleared and silently becomes today** (verified, M4). Also never
-   rolls over if the tab stays open past midnight. `components/NdaCreator.tsx:35`.
+### Fixed
+
+1. **Incomplete agreements downloaded without warning** (M2). `validateNda` in `lib/nda.ts`
+   now requires purpose, effective date, governing law, jurisdiction, and each party's company,
+   print name and notice address (Title and modifications stay optional).
+2. **"Invalid Date" in the agreement** (M3). `isValidIsoDate` rejects malformed, impossible and
+   out-of-range dates; `formatDate` returns "" for them so the placeholder shows instead.
+3. **Non-Latin text garbled in the PDF** (M5). The PDF embeds Noto Serif
+   (`public/fonts`, SIL Open Font License) instead of the built-in Times fonts.
+4. **Effective date couldn't be cleared and never rolled over** (M4).
+
+### Open
+
 5. **Radio group accessibility.** The first radio's label wraps the year `<select>`, so its
    accessible name includes every option; legends are plain `<span>`s; hints are part of input
    names rather than `aria-describedby`. `components/NdaForm.tsx:126`.
@@ -72,3 +78,6 @@ Ranked most severe first. "Verified" means reproduced in the running app.
    if the app is deployed without the repository's `templates/` folder alongside it.
 8. **Unbroken long strings overflow PDF table cells** (verified, M6). Low impact: real emails
    wrap at hyphens and dots.
+9. **No PDF font for Chinese, Japanese, Korean, Hebrew, Arabic, Indic scripts or emoji.** These
+   print as empty boxes; the app warns and lists the characters but still allows the download.
+   Supporting CJK means embedding a font of roughly 15–20 MB, ideally loaded only when needed.

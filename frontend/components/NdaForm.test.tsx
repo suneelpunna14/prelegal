@@ -128,6 +128,47 @@ describe("NdaForm", () => {
     expect(event.defaultPrevented).toBe(true);
   });
 
+  it("marks required fields and leaves optional ones unmarked", () => {
+    renderForm();
+    for (const name of [/purpose/i, /governing law/i, /jurisdiction/i]) {
+      expect(screen.getByRole("textbox", { name })).toHaveAttribute("aria-required", "true");
+    }
+    expect(screen.getByLabelText(/effective date/i)).toHaveAttribute("aria-required", "true");
+    expect(screen.getByRole("textbox", { name: /modifications/i })).not.toHaveAttribute("aria-required");
+    for (const title of ["Party 1", "Party 2"]) {
+      const group = within(party(title));
+      for (const name of ["Company", "Print name", "Notice address"]) {
+        expect(group.getByRole("textbox", { name })).toHaveAttribute("aria-required", "true");
+      }
+      expect(group.getByRole("textbox", { name: "Title" })).not.toHaveAttribute("aria-required");
+    }
+  });
+
+  it("shows each error next to its field and links it for screen readers", () => {
+    render(
+      <NdaForm
+        values={defaultNdaValues}
+        onChange={() => {}}
+        errors={{ jurisdiction: "Enter the city or county and state of the courts.", "party2.name": "Enter Party 2's print name." }}
+      />,
+    );
+
+    const jurisdiction = screen.getByRole("textbox", { name: /jurisdiction/i });
+    expect(jurisdiction).toHaveAttribute("aria-invalid", "true");
+    expect(jurisdiction).toHaveAccessibleDescription("Enter the city or county and state of the courts.");
+    expect(within(party("Party 2")).getByRole("textbox", { name: "Print name" })).toHaveAccessibleDescription(
+      "Enter Party 2's print name.",
+    );
+    expect(within(party("Party 1")).getByRole("textbox", { name: "Print name" })).not.toHaveAttribute("aria-invalid");
+    expect(screen.getByRole("textbox", { name: /governing law/i })).not.toHaveAttribute("aria-invalid");
+  });
+
+  it("limits the date picker to the supported years", () => {
+    renderForm();
+    expect(screen.getByLabelText(/effective date/i)).toHaveAttribute("min", "1900-01-01");
+    expect(screen.getByLabelText(/effective date/i)).toHaveAttribute("max", "2199-12-31");
+  });
+
   it("gives every input an accessible name", () => {
     renderForm();
     for (const el of document.querySelectorAll("input, textarea, select")) {

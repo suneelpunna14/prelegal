@@ -1,34 +1,54 @@
 import type { ReactNode } from "react";
-import type { NdaValues, Party } from "@/lib/nda";
+import { MAX_YEAR, MIN_YEAR, type NdaErrors, type NdaField, type NdaValues, type Party } from "@/lib/nda";
 
 const YEAR_OPTIONS = Array.from({ length: 10 }, (_, i) => i + 1);
 
 const inputClass =
-  "w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30";
+  "w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 aria-[invalid=true]:border-red-500 aria-[invalid=true]:ring-red-500/20";
 
 interface NdaFormProps {
   values: NdaValues;
   onChange: (patch: Partial<NdaValues>) => void;
+  /** Validation errors to show next to their fields; omit to show none. */
+  errors?: NdaErrors;
 }
 
-export function NdaForm({ values, onChange }: NdaFormProps) {
+/** DOM id of a field's input; its error message uses the same id plus "-error". */
+const fieldId = (field: NdaField) => `nda-${field.replace(".", "-")}`;
+
+export function NdaForm({ values, onChange, errors = {} }: NdaFormProps) {
+  /** Accessibility props tying a required input to its error message. */
+  const required = (field: NdaField) => ({
+    id: fieldId(field),
+    "aria-required": true,
+    "aria-invalid": errors[field] ? true : undefined,
+    "aria-describedby": errors[field] ? `${fieldId(field)}-error` : undefined,
+  });
+
   return (
-    <form className="space-y-6" onSubmit={(e) => e.preventDefault()}>
+    <form className="space-y-6" onSubmit={(e) => e.preventDefault()} noValidate>
+      <p className="text-xs text-zinc-500">
+        Fields marked <RequiredMark /> are required to download the PDF.
+      </p>
       <Section title="Agreement">
-        <Field label="Purpose" hint="How Confidential Information may be used">
+        <Field label="Purpose" hint="How Confidential Information may be used" field="purpose" errors={errors} required>
           <textarea
             className={inputClass}
             rows={3}
             value={values.purpose}
             onChange={(e) => onChange({ purpose: e.target.value })}
+            {...required("purpose")}
           />
         </Field>
-        <Field label="Effective date">
+        <Field label="Effective date" field="effectiveDate" errors={errors} required>
           <input
             type="date"
             className={inputClass}
+            min={`${MIN_YEAR}-01-01`}
+            max={`${MAX_YEAR}-12-31`}
             value={values.effectiveDate}
             onChange={(e) => onChange({ effectiveDate: e.target.value })}
+            {...required("effectiveDate")}
           />
         </Field>
       </Section>
@@ -57,20 +77,22 @@ export function NdaForm({ values, onChange }: NdaFormProps) {
       </Section>
 
       <Section title="Governing law & jurisdiction">
-        <Field label="Governing law" hint="State whose laws govern the MNDA">
+        <Field label="Governing law" hint="State whose laws govern the MNDA" field="governingLaw" errors={errors} required>
           <input
             className={inputClass}
             placeholder="Delaware"
             value={values.governingLaw}
             onChange={(e) => onChange({ governingLaw: e.target.value })}
+            {...required("governingLaw")}
           />
         </Field>
-        <Field label="Jurisdiction" hint="City or county and state of the courts">
+        <Field label="Jurisdiction" hint="City or county and state of the courts" field="jurisdiction" errors={errors} required>
           <input
             className={inputClass}
             placeholder="New Castle, DE"
             value={values.jurisdiction}
             onChange={(e) => onChange({ jurisdiction: e.target.value })}
+            {...required("jurisdiction")}
           />
         </Field>
         <Field label="MNDA modifications" hint="Optional: one modification per line">
@@ -83,9 +105,17 @@ export function NdaForm({ values, onChange }: NdaFormProps) {
         </Field>
       </Section>
 
-      <PartyFields title="Party 1" party={values.party1} onChange={(party1) => onChange({ party1 })} />
-      <PartyFields title="Party 2" party={values.party2} onChange={(party2) => onChange({ party2 })} />
+      <PartyFields party="party1" title="Party 1" values={values.party1} errors={errors} required={required} onChange={(party1) => onChange({ party1 })} />
+      <PartyFields party="party2" title="Party 2" values={values.party2} errors={errors} required={required} onChange={(party2) => onChange({ party2 })} />
     </form>
+  );
+}
+
+function RequiredMark() {
+  return (
+    <span aria-hidden="true" className="text-red-600">
+      *
+    </span>
   );
 }
 
@@ -98,13 +128,32 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+interface FieldProps {
+  label: string;
+  hint?: string;
+  field?: NdaField;
+  errors?: NdaErrors;
+  required?: boolean;
+  children: ReactNode;
+}
+
+function Field({ label, hint, field, errors, required, children }: FieldProps) {
+  const error = field && errors?.[field];
   return (
-    <label className="block space-y-1">
-      <span className="text-sm font-medium text-zinc-800">{label}</span>
-      {hint && <span className="block text-xs text-zinc-500">{hint}</span>}
-      {children}
-    </label>
+    <div className="space-y-1">
+      <label className="block space-y-1">
+        <span className="text-sm font-medium text-zinc-800">
+          {label} {required && <RequiredMark />}
+        </span>
+        {hint && <span className="block text-xs text-zinc-500">{hint}</span>}
+        {children}
+      </label>
+      {error && (
+        <p id={`${fieldId(field)}-error`} className="text-xs text-red-600">
+          {error}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -150,23 +199,33 @@ function TermChoice(props: TermChoiceProps) {
   );
 }
 
-function PartyFields({ title, party, onChange }: { title: string; party: Party; onChange: (party: Party) => void }) {
-  const field = (key: keyof Party, label: string, placeholder: string) => (
-    <Field label={label}>
+interface PartyFieldsProps {
+  party: "party1" | "party2";
+  title: string;
+  values: Party;
+  errors: NdaErrors;
+  required: (field: NdaField) => object;
+  onChange: (party: Party) => void;
+}
+
+function PartyFields({ party, title, values, errors, required, onChange }: PartyFieldsProps) {
+  const field = (key: keyof Party, label: string, placeholder: string, isRequired: boolean) => (
+    <Field label={label} field={`${party}.${key}`} errors={errors} required={isRequired}>
       <input
         className={inputClass}
         placeholder={placeholder}
-        value={party[key]}
-        onChange={(e) => onChange({ ...party, [key]: e.target.value })}
+        value={values[key]}
+        onChange={(e) => onChange({ ...values, [key]: e.target.value })}
+        {...(isRequired ? required(`${party}.${key}`) : {})}
       />
     </Field>
   );
   return (
     <Section title={title}>
-      {field("company", "Company", "Acme, Inc.")}
-      {field("name", "Print name", "Jane Doe")}
-      {field("title", "Title", "CEO")}
-      {field("noticeAddress", "Notice address", "Email or postal address")}
+      {field("company", "Company", "Acme, Inc.", true)}
+      {field("name", "Print name", "Jane Doe", true)}
+      {field("title", "Title", "CEO", false)}
+      {field("noticeAddress", "Notice address", "Email or postal address", true)}
     </Section>
   );
 }

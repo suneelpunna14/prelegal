@@ -1,6 +1,27 @@
-import { Document, Link, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
+import { Document, Font, Link, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
 import { marked, type Token, type Tokens } from "marked";
 import type { ReactNode } from "react";
+
+const FONT_FAMILY = "Noto Serif";
+
+/**
+ * Registers the embedded serif font used throughout the PDF. The PDF standard
+ * fonts (Times etc.) only cover Western European characters, so names such as
+ * "Łukasz Żółć" or "Иван Петров" would be garbled without it.
+ *
+ * `fontDir` is where the TTF files live: a URL path in the browser ("/fonts", the
+ * app's `public/fonts`), or a file system directory when rendering in Node.
+ */
+export function registerNdaFonts(fontDir: string) {
+  Font.register({
+    family: FONT_FAMILY,
+    fonts: [
+      { src: `${fontDir}/NotoSerif-Regular.ttf` },
+      { src: `${fontDir}/NotoSerif-Bold.ttf`, fontWeight: "bold" },
+      { src: `${fontDir}/NotoSerif-Italic.ttf`, fontStyle: "italic" },
+    ],
+  });
+}
 
 /**
  * Renders the filled-in Mutual NDA as a PDF document. The Markdown is tokenized
@@ -143,13 +164,13 @@ function decodeEntities(text: string): string {
 }
 
 const styles = StyleSheet.create({
-  page: { paddingVertical: 54, paddingHorizontal: 60, fontFamily: "Times-Roman", fontSize: 10.5, lineHeight: 1.45 },
-  h1: { fontFamily: "Times-Bold", fontSize: 18, textAlign: "center", marginBottom: 14 },
-  h2: { fontFamily: "Times-Bold", fontSize: 12, marginTop: 6, marginBottom: 6 },
-  h3: { fontFamily: "Times-Bold", fontSize: 11.5, marginTop: 10, marginBottom: 3 },
+  page: { paddingVertical: 54, paddingHorizontal: 60, fontFamily: FONT_FAMILY, fontSize: 10, lineHeight: 1.45 },
+  h1: { fontWeight: "bold", fontSize: 17, textAlign: "center", marginBottom: 14 },
+  h2: { fontWeight: "bold", fontSize: 11.5, marginTop: 6, marginBottom: 6 },
+  h3: { fontWeight: "bold", fontSize: 11, marginTop: 10, marginBottom: 3 },
   paragraph: { marginBottom: 6 },
-  bold: { fontFamily: "Times-Bold" },
-  italic: { fontFamily: "Times-Italic" },
+  bold: { fontWeight: "bold" },
+  italic: { fontStyle: "italic" },
   link: { color: "#1d4ed8", textDecoration: "none" },
   label: { fontSize: 8.5, color: "#6b7280" },
   list: { marginBottom: 6 },
