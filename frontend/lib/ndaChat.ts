@@ -1,13 +1,10 @@
 /**
- * The Mutual NDA side of the AI chat: the request to POST /api/nda/chat and the
- * merge of the assistant's field updates into the agreement's values.
+ * The Mutual NDA side of the AI chat: merging the assistant's field updates into
+ * the agreement's values (the request itself is in lib/documentChat.ts).
  */
 
-import type { ChatMessage } from "./chat";
-import { isValidIsoDate, MAX_TERM_YEARS, MIN_TERM_YEARS, type NdaValues, type Party } from "./nda";
-
-export const NDA_GREETING =
-  "Hi! I'll help you draft a Mutual NDA. To start, which two companies are entering into it, and what will they be sharing confidential information for?";
+import { isValidIsoDate } from "./dates";
+import { MAX_TERM_YEARS, MIN_TERM_YEARS, type NdaValues, type Party } from "./nda";
 
 /** Fields the assistant wants to change. null leaves a field as it is; "" clears it. */
 export type NdaUpdates = {
@@ -16,46 +13,6 @@ export type NdaUpdates = {
   party1: { [K in keyof Party]: string | null } | null;
   party2: { [K in keyof Party]: string | null } | null;
 };
-
-export interface NdaTurn {
-  reply: string;
-  updates: NdaUpdates;
-}
-
-export class ChatRequestError extends Error {}
-
-const COULD_NOT_RESPOND = "The assistant could not respond. Please try again.";
-
-/**
- * How many of the latest messages are sent (the backend accepts up to 50). Older
- * ones can go: the current values tell the assistant everything agreed so far.
- */
-export const MAX_HISTORY = 40;
-
-/** Asks the assistant for its next message, given the conversation so far and the current values. */
-export async function requestNdaTurn(messages: ChatMessage[], values: NdaValues, today: string): Promise<NdaTurn> {
-  let response: Response;
-  try {
-    response = await fetch("/api/nda/chat", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ messages: messages.slice(-MAX_HISTORY), values, today }),
-    });
-  } catch {
-    throw new ChatRequestError("Could not reach the assistant. Check your connection and try again.");
-  }
-  const data: unknown = await response.json().catch(() => null);
-  if (!response.ok) {
-    // FastAPI errors are {"detail": "..."}; validation errors carry a list instead of a string.
-    const detail = (data as { detail?: unknown } | null)?.detail;
-    throw new ChatRequestError(typeof detail === "string" ? detail : COULD_NOT_RESPOND);
-  }
-  const turn = data as Partial<NdaTurn> | null;
-  if (typeof turn?.reply !== "string" || !turn.reply.trim() || typeof turn.updates !== "object" || turn.updates === null) {
-    throw new ChatRequestError(COULD_NOT_RESPOND);
-  }
-  return turn as NdaTurn;
-}
 
 const TEXT_FIELDS = ["purpose", "governingLaw", "jurisdiction", "modifications"] as const;
 const PARTY_FIELDS = ["name", "title", "company", "noticeAddress"] as const;

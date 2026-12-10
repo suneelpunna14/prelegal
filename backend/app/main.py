@@ -7,9 +7,10 @@ from contextlib import asynccontextmanager
 from fastapi import APIRouter, FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 
+from app.chat import create_chat_router
 from app.config import Settings, get_settings
 from app.db import reset_db
-from app.nda_chat import create_nda_chat_router
+from app.documents import load_catalog
 
 logger = logging.getLogger(__name__)
 
@@ -21,7 +22,7 @@ def create_api_router() -> APIRouter:
     def health() -> dict[str, str]:
         return {"status": "ok"}
 
-    router.include_router(create_nda_chat_router())
+    router.include_router(create_chat_router())
 
     # Registered last. Unknown API paths get a JSON 404 rather than the frontend's 404 page.
     @router.api_route("/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)
@@ -42,10 +43,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(title="Prelegal", lifespan=lifespan)
     app.state.settings = settings
+    app.state.catalog = load_catalog(settings.documents_path)
     app.include_router(create_api_router())
 
     # Mounted last so /api routes take precedence. html=True serves index.html for
-    # directories (/nda/ -> nda/index.html) and 404.html for unknown paths.
+    # directories (/draft/ -> draft/index.html) and 404.html for unknown paths.
     if settings.static_dir.is_dir():
         app.mount("/", StaticFiles(directory=settings.static_dir, html=True), name="frontend")
     else:

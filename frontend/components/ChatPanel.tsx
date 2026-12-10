@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type Ref } from "react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from "react";
 import { MAX_MESSAGE_LENGTH, type ChatMessage } from "@/lib/chat";
 import { ErrorAlert, inputClass, submitButtonClass } from "./FormField";
 
@@ -14,12 +14,15 @@ interface ChatPanelProps {
   respond: (history: ChatMessage[]) => Promise<string>;
   /** False while the panel cannot send yet (e.g. before the page has hydrated). */
   ready?: boolean;
-  inputRef?: Ref<HTMLTextAreaElement>;
+  /** The message box, for a caller that wants to focus it (e.g. to send the user back to the chat). */
+  inputRef?: RefObject<HTMLTextAreaElement | null>;
 }
 
 /**
  * A chat with an assistant: the conversation, a "thinking" indicator, errors and a
- * message box. Enter sends; Shift+Enter starts a new line. Knows nothing about
+ * message box. Enter sends; Shift+Enter starts a new line. Once the assistant has
+ * answered (or failed to), focus returns to the message box, ready for the next
+ * message, even if the user clicked Send. Knows nothing about
  * documents: the caller decides what a reply does through `respond`.
  */
 export function ChatPanel({ greeting, respond, ready = true, inputRef }: ChatPanelProps) {
@@ -28,6 +31,8 @@ export function ChatPanel({ greeting, respond, ready = true, inputRef }: ChatPan
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const logRef = useRef<HTMLDivElement>(null);
+  const ownInputRef = useRef<HTMLTextAreaElement>(null);
+  const textareaRef = inputRef ?? ownInputRef;
 
   // Keep the newest message in view.
   useEffect(() => {
@@ -55,6 +60,7 @@ export function ChatPanel({ greeting, respond, ready = true, inputRef }: ChatPan
       setError(err instanceof Error && err.message ? err.message : "Something went wrong. Please try again.");
     } finally {
       setPending(false);
+      textareaRef.current?.focus();
     }
   }
 
@@ -103,7 +109,7 @@ export function ChatPanel({ greeting, respond, ready = true, inputRef }: ChatPan
         </label>
         <textarea
           id="chat-message"
-          ref={inputRef}
+          ref={textareaRef}
           rows={2}
           value={input}
           onChange={(event) => setInput(event.target.value)}

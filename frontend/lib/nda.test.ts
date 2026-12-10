@@ -1,20 +1,17 @@
-import { marked } from "marked";
+import { markdown } from "./markdown";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   defaultNdaValues,
   fillCoverPage,
-  formatDate,
-  isValidIsoDate,
-  unsupportedPdfCharacters,
   validateNda,
   type NdaValues,
 } from "./nda";
-import { loadMutualNdaTemplates } from "./templates";
+import { loadNdaTemplates } from "@/test/templates";
 
 let template: string;
 
 beforeAll(async () => {
-  template = (await loadMutualNdaTemplates()).coverPage;
+  template = (await loadNdaTemplates()).coverPage;
 });
 
 const filledValues: NdaValues = {
@@ -86,7 +83,7 @@ describe("fillCoverPage", () => {
       purpose: '<img src=x onerror="alert(1)"> **bold**',
       party1: { ...filledValues.party1, company: "Pipe | Co\nLtd" },
     });
-    const html = marked.parse(filled, { async: false });
+    const html = markdown.parse(filled, { async: false });
 
     expect(html).not.toContain("<img");
     expect(html).not.toContain("<strong>bold</strong>");
@@ -163,7 +160,7 @@ describe("fillCoverPage: parties and signature block", () => {
 
   it("renders a three-column signature table even when a party is blank", () => {
     const filled = fillCoverPage(template, { ...filledValues, party2: { name: "", title: "", company: "", noticeAddress: "" } });
-    const html = marked.parse(filled, { async: false });
+    const html = markdown.parse(filled, { async: false });
     const rows = html.match(/<tr>[\s\S]*?<\/tr>/g) ?? [];
 
     expect(rows).toHaveLength(7); // header + Signature, Print Name, Title, Company, Notice Address, Date
@@ -216,7 +213,7 @@ describe("fillCoverPage: blank and whitespace input", () => {
 
 describe("fillCoverPage: Markdown injection", () => {
   const render = (values: Partial<NdaValues>) =>
-    marked.parse(fillCoverPage(template, { ...filledValues, ...values }), { async: false });
+    markdown.parse(fillCoverPage(template, { ...filledValues, ...values }), { async: false });
 
   it("does not let user input create links", () => {
     const html = render({ purpose: "[click me](javascript:alert(1)) <https://evil.test> https://evil.test" });
@@ -246,49 +243,6 @@ describe("fillCoverPage: Markdown injection", () => {
     });
     const cell = html.match(/<td[^>]*>Print Name<\/td>\s*<td[^>]*>([\s\S]*?)<\/td>/)![1];
     expect(cell).toBe("*Jane* _Doe_ ~~x~~ ![img](x.png) &lt;b&gt;bold&lt;/b&gt; &amp;amp;");
-  });
-});
-
-describe("formatDate", () => {
-  it("formats ISO dates without time zone drift", () => {
-    expect(formatDate("2026-01-01")).toBe("January 1, 2026");
-    expect(formatDate("2026-12-31")).toBe("December 31, 2026");
-  });
-
-  it("handles leap days and single-digit days", () => {
-    expect(formatDate("2028-02-29")).toBe("February 29, 2028");
-    expect(formatDate("2026-03-05")).toBe("March 5, 2026");
-  });
-
-  it("returns an empty string instead of 'Invalid Date' for bad input", () => {
-    for (const bad of ["", "202612-05-05", "10001-12-08", "2026-02-30", "2026-13-01", "not a date"]) {
-      expect(formatDate(bad)).toBe("");
-    }
-  });
-});
-
-describe("isValidIsoDate", () => {
-  it("accepts real dates within the supported years", () => {
-    for (const ok of ["1900-01-01", "2026-12-08", "2028-02-29", "2199-12-31"]) expect(isValidIsoDate(ok)).toBe(true);
-  });
-
-  it("rejects malformed, impossible and out-of-range dates", () => {
-    for (const bad of [
-      "",
-      "2026-1-1",
-      "202612-05-05", // what Chrome's date input produces when a long year is typed
-      "10001-12-08",
-      "0001-01-01",
-      "1899-12-31",
-      "2200-01-01",
-      "2026-02-29", // not a leap year
-      "2026-02-30",
-      "2026-04-31",
-      "2026-00-10",
-      "2026-12-08T00:00",
-    ]) {
-      expect(isValidIsoDate(bad), bad).toBe(false);
-    }
   });
 });
 
@@ -345,32 +299,5 @@ describe("validateNda", () => {
     expect(validateNda({ ...filledValues, effectiveDate: "202612-05-05" }).effectiveDate).toBe(
       "Enter a valid date between 1900 and 2199.",
     );
-  });
-});
-
-describe("unsupportedPdfCharacters", () => {
-  it("accepts Latin, accented, Polish, Vietnamese, Greek and Cyrillic text and common symbols", () => {
-    expect(
-      unsupportedPdfCharacters({
-        ...filledValues,
-        purpose: "Québec — “curly” ‘quotes’ € £ ¥ § © ® ™ № … • ½ ±\nnew line\ttab",
-        governingLaw: "Łukasz Żółć Nguyễn Văn Đức",
-        jurisdiction: "Ελληνική Иван Петров Київ",
-      }),
-    ).toEqual([]);
-  });
-
-  it("lists each unsupported character once, in order of appearance", () => {
-    expect(
-      unsupportedPdfCharacters({
-        ...filledValues,
-        party1: { ...filledValues.party1, company: "株式会社テスト ✓" },
-        party2: { ...filledValues.party2, name: "שלום 株" },
-      }),
-    ).toEqual(["株", "式", "会", "社", "テ", "ス", "ト", "✓", "ש", "ל", "ו", "ם"]);
-  });
-
-  it("checks emoji as whole characters", () => {
-    expect(unsupportedPdfCharacters({ ...filledValues, purpose: "Deal 🤝" })).toEqual(["🤝"]);
   });
 });

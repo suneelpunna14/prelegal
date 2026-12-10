@@ -19,9 +19,9 @@ describe("HomeRedirect", () => {
     expect(replace).toHaveBeenCalledWith("/login/");
   });
 
-  it("sends signed-in users to the NDA creator", () => {
+  it("sends signed-in users to the drafting page", () => {
     saveSession({ name: "Jane", email: "jane@example.com" });
     render(<HomeRedirect />);
-    expect(replace).toHaveBeenCalledWith("/nda/");
+    expect(replace).toHaveBeenCalledWith("/draft/");
   });
 });

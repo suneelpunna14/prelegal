@@ -63,14 +63,14 @@ describe("LoginForm", () => {
     expect(screen.getByText("Enter your email address.")).toBeInTheDocument();
   });
 
-  it("signs in with the Enter key and goes to the NDA creator", async () => {
+  it("signs in with the Enter key and goes to the drafting page", async () => {
     const user = userEvent.setup();
     render(<LoginForm />);
     await user.type(nameInput(), "  Jane Doe ");
     await user.type(emailInput(), "jane@example.com{Enter}");
 
     expect(getSession()).toMatchObject({ name: "Jane Doe", email: "jane@example.com" });
-    expect(replace).toHaveBeenCalledWith("/nda/");
+    expect(replace).toHaveBeenCalledWith("/draft/");
   });
 
   it("explains when the browser blocks storage", async () => {
@@ -87,12 +87,12 @@ describe("LoginForm", () => {
     expect(replace).not.toHaveBeenCalled();
   });
 
-  it("sends an already signed-in user to the NDA creator", () => {
+  it("sends an already signed-in user to the drafting page", () => {
     saveSession({ name: "Jane", email: "jane@example.com" });
     render(<LoginForm />);
     expect(screen.getByRole("status")).toHaveTextContent("Signing you in");
     expect(screen.queryByRole("button", { name: "Sign in" })).not.toBeInTheDocument();
-    expect(replace).toHaveBeenCalledWith("/nda/");
+    expect(replace).toHaveBeenCalledWith("/draft/");
   });
 
   it("redirects when the user signs in from another tab", () => {
@@ -101,6 +101,6 @@ describe("LoginForm", () => {
     act(() => {
       saveSession({ name: "Jane", email: "jane@example.com" });
     });
-    expect(replace).toHaveBeenCalledWith("/nda/");
+    expect(replace).toHaveBeenCalledWith("/draft/");
   });
 });

@@ -1,22 +1,27 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import type { DocumentDefinition, DocumentTemplate } from "./documents";
 
-/** The repository's shared templates directory (one level above the frontend app). */
-const TEMPLATES_DIR = path.join(process.cwd(), "..", "templates");
+/** The repository root (one level above the frontend app): documents.json and templates/. */
+const REPO_DIR = path.join(process.cwd(), "..");
 
-async function readTemplate(filename: string): Promise<string> {
-  const markdown = await readFile(path.join(TEMPLATES_DIR, filename), "utf8");
-  return markdown.replace(/\r\n/g, "\n");
+async function readText(...parts: string[]): Promise<string> {
+  const text = await readFile(path.join(REPO_DIR, ...parts), "utf8");
+  return text.replace(/\r\n/g, "\n");
 }
 
 /**
- * Reads the Mutual NDA cover page and standard terms from the shared templates
- * directory. Called at build time, so the static export has the template text baked in.
+ * Reads every document type from documents.json, with its templates from the
+ * shared templates directory. Called at build time, so the static export has the
+ * definitions and template text baked in.
  */
-export async function loadMutualNdaTemplates() {
-  const [coverPage, standardTerms] = await Promise.all([
-    readTemplate("Mutual-NDA-coverpage.md"),
-    readTemplate("Mutual-NDA.md"),
-  ]);
-  return { coverPage, standardTerms };
+export async function loadDocumentTemplates(): Promise<DocumentTemplate[]> {
+  const { documents } = JSON.parse(await readText("documents.json")) as { documents: DocumentDefinition[] };
+  return Promise.all(
+    documents.map(async (definition) => ({
+      definition,
+      coverPage: definition.coverPage ? await readText("templates", definition.coverPage) : null,
+      standardTerms: await readText("templates", definition.standardTerms),
+    })),
+  );
 }

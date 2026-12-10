@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { LOGIN_PATH, NDA_PATH } from "@/lib/routes";
+import { DRAFT_PATH, LOGIN_PATH } from "@/lib/routes";
 import { useSession } from "@/lib/session";
 import { LoadingNotice } from "./LoadingNotice";
 
@@ -12,7 +12,7 @@ export function HomeRedirect() {
   const router = useRouter();
 
   useEffect(() => {
-    if (status === "signedIn") router.replace(NDA_PATH);
+    if (status === "signedIn") router.replace(DRAFT_PATH);
     else if (status === "signedOut") router.replace(LOGIN_PATH);
   }, [status, router]);
 

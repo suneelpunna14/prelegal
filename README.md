@@ -30,6 +30,7 @@ Sign-in is temporary for now: enter a name and email to get into the app. No pas
 | `frontend/` | Next.js app, exported as static files. See [frontend/README.md](frontend/README.md) |
 | `backend/` | FastAPI app (a [uv](https://docs.astral.sh/uv/) project): the `/api` routes, the static frontend, and the SQLite database |
 | `templates/` | Common Paper legal templates, listed in `catalog.json` |
+| `documents.json` | The document types the assistant can draft (parties and fields of each), read by the frontend build and the backend |
 | `scripts/` | Start and stop scripts for macOS, Linux and Windows |
 
 ## Development

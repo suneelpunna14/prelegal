@@ -1,5 +1,6 @@
 import { Document, Font, Link, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
-import { marked, type Token, type Tokens } from "marked";
+import type { Token, Tokens } from "marked";
+import { markdown } from "@/lib/markdown";
 import type { ReactNode } from "react";
 
 const FONT_FAMILY = "Noto Serif";
@@ -12,7 +13,7 @@ const FONT_FAMILY = "Noto Serif";
  * `fontDir` is where the TTF files live: a URL path in the browser ("/fonts", the
  * app's `public/fonts`), or a file system directory when rendering in Node.
  */
-export function registerNdaFonts(fontDir: string) {
+export function registerPdfFonts(fontDir: string) {
   Font.register({
     family: FONT_FAMILY,
     fonts: [
@@ -24,18 +25,18 @@ export function registerNdaFonts(fontDir: string) {
 }
 
 /**
- * Renders the filled-in Mutual NDA as a PDF document. The Markdown is tokenized
- * with `marked` (the same parser behind the on-screen preview) and each token is
- * mapped to a react-pdf primitive, covering what the Common Paper templates use:
- * headings, paragraphs, ordered and task lists, tables, emphasis, links and
- * `<label>` hints.
+ * Renders a filled-in agreement (cover page, then standard terms on a new page) as
+ * a PDF document. The Markdown is tokenized with the same parser as the on-screen
+ * preview (lib/markdown.ts) and each token is mapped to a react-pdf primitive,
+ * covering what the Common Paper templates use: headings, paragraphs, ordered and
+ * task lists, tables, emphasis, links, `<label>` hints and field-name spans.
  */
-export function NdaPdf({ coverPage, standardTerms }: { coverPage: string; standardTerms: string }) {
+export function DocumentPdf({ title, coverPage, standardTerms }: { title: string; coverPage: string; standardTerms: string }) {
   return (
-    <Document title="Mutual Non-Disclosure Agreement" creator="Prelegal">
-      {[coverPage, standardTerms].map((markdown, i) => (
+    <Document title={title} creator="Prelegal">
+      {[coverPage, standardTerms].map((text, i) => (
         <Page key={i} size="LETTER" style={styles.page}>
-          {marked.lexer(markdown).map((token, j) => (
+          {markdown.lexer(text).map((token, j) => (
             <Block key={j} token={token} />
           ))}
         </Page>
@@ -187,5 +188,6 @@ type Style = (typeof styles)[keyof typeof styles];
 
 const INLINE_TAG_STYLES: [RegExp, Style][] = [
   [/^<label\b/i, styles.label],
-  [/^<span class="coverpage_link"/i, styles.bold],
+  // Section headings and the defined field names the standard terms refer to (e.g. "Customer", "Fees").
+  [/^<span class="(header_\d|\w+_link)"/i, styles.bold],
 ];
