@@ -10,7 +10,7 @@ async function signInWithForm(page: Page) {
   await nameInput(page).fill(TEST_USER.name);
   await emailInput(page).fill(TEST_USER.email);
   await signInButton(page).click();
-  await expect(page).toHaveURL(/\/nda\/$/);
+  await expect(page).toHaveURL(/\/draft\/$/);
 }
 
 test.describe("Sign in", () => {
@@ -23,10 +23,10 @@ test.describe("Sign in", () => {
     expect(errors).toEqual([]);
   });
 
-  test("keeps signed-out visitors out of the NDA creator", async ({ page }) => {
-    await page.goto("/nda/");
+  test("keeps signed-out visitors out of the drafting page", async ({ page }) => {
+    await page.goto("/draft/");
     await expect(page).toHaveURL(/\/login\/$/);
-    await expect(page.getByRole("heading", { name: "Mutual NDA Creator" })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Draft an Agreement" })).toHaveCount(0);
   });
 
   test("shows errors for missing or invalid details", async ({ page }) => {
@@ -48,18 +48,18 @@ test.describe("Sign in", () => {
     const errors = trackErrors(page);
     await signInWithForm(page);
     await expect(page.getByRole("banner")).toContainText(TEST_USER.name);
-    await expect(page.getByRole("heading", { name: "Mutual NDA Creator" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Draft an Agreement" })).toBeVisible();
 
     await page.reload();
     await expect(page.getByRole("banner")).toContainText(TEST_USER.name);
     await page.goto("/");
-    await expect(page).toHaveURL(/\/nda\/$/);
+    await expect(page).toHaveURL(/\/draft\/$/);
     await page.goto("/login/");
-    await expect(page).toHaveURL(/\/nda\/$/);
+    await expect(page).toHaveURL(/\/draft\/$/);
 
     await page.getByRole("button", { name: "Sign out" }).click();
     await expect(page).toHaveURL(/\/login\/$/);
-    await page.goto("/nda/");
+    await page.goto("/draft/");
     await expect(page).toHaveURL(/\/login\/$/);
     expect(errors).toEqual([]);
   });
@@ -73,7 +73,7 @@ test.describe("Sign in", () => {
     await expect(emailInput(page)).toBeFocused();
     await page.keyboard.type(TEST_USER.email);
     await page.keyboard.press("Enter");
-    await expect(page).toHaveURL(/\/nda\/$/);
+    await expect(page).toHaveURL(/\/draft\/$/);
   });
 
   test("lays out without horizontal scrolling", async ({ page }) => {
@@ -96,8 +96,8 @@ test.describe("Served app", () => {
 
   test("redirects page URLs without a trailing slash", async ({ page }) => {
     await signInAs(page);
-    await page.goto("/nda");
-    await expect(page).toHaveURL(/\/nda\/$/);
-    await expect(page.getByRole("heading", { name: "Mutual NDA Creator" })).toBeVisible();
+    await page.goto("/draft");
+    await expect(page).toHaveURL(/\/draft\/$/);
+    await expect(page.getByRole("heading", { name: "Draft an Agreement" })).toBeVisible();
   });
 });

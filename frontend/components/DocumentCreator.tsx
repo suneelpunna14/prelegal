@@ -2,35 +2,14 @@
 
 import { useRef, useState, useSyncExternalStore } from "react";
 import type { ChatMessage } from "@/lib/chat";
-import { defaultNdaValues, fillCoverPage, unsupportedPdfCharacters, validateNda, type NdaField, type NdaValues } from "@/lib/nda";
-import { applyNdaUpdates, NDA_GREETING, requestNdaTurn } from "@/lib/ndaChat";
+import { todayIso } from "@/lib/dates";
+import { GREETING, requestTurn } from "@/lib/documentChat";
+import type { DocumentTemplate } from "@/lib/documents";
+import { applyUpdates, coverPageOf, missingOf, pdfFileName, startDraft, textsOf, withTodaysDate, type Draft } from "@/lib/drafts";
+import { unsupportedPdfCharacters } from "@/lib/pdfFont";
 import { ChatPanel } from "./ChatPanel";
+import { DocumentPreview } from "./DocumentPreview";
 import { ErrorAlert, submitButtonClass } from "./FormField";
-import { NdaPreview } from "./NdaPreview";
-
-const FIELD_LABELS = {
-  purpose: "purpose",
-  effectiveDate: "effective date",
-  governingLaw: "governing law",
-  jurisdiction: "jurisdiction",
-  company: "company",
-  name: "signer's name",
-  title: "title",
-  noticeAddress: "notice address",
-} as const;
-
-/** How the download warning names a required field, e.g. "Party 2 notice address". */
-function fieldLabel(field: NdaField): string {
-  const [first, partyField] = field.split(".") as [string, keyof typeof FIELD_LABELS | undefined];
-  if (!partyField) return FIELD_LABELS[first as keyof typeof FIELD_LABELS];
-  return `Party ${first.slice(-1)} ${FIELD_LABELS[partyField]}`;
-}
-
-const todayIso = () => {
-  const now = new Date();
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-};
 
 /** Re-checks the date every minute and when the tab becomes visible, so "today" rolls over at midnight. */
 function subscribeToDayChange(onChange: () => void) {
@@ -50,37 +29,52 @@ function useToday(): string {
   return useSyncExternalStore(subscribeToDayChange, todayIso, () => "");
 }
 
-interface NdaCreatorProps {
-  coverPageTemplate: string;
-  standardTerms: string;
+/** The draft after the assistant's turn: a new draft when it chose or switched documents, else the updated one. */
+function nextDraft(draft: Draft | null, documentType: string | null, updates: unknown, templates: DocumentTemplate[]): Draft | null {
+  if (documentType === null || documentType === draft?.template.definition.id) {
+    return draft && applyUpdates(draft, updates);
+  }
+  const template = templates.find((t) => t.definition.id === documentType);
+  return template ? applyUpdates(startDraft(template), updates) : draft;
 }
 
-export function NdaCreator({ coverPageTemplate, standardTerms }: NdaCreatorProps) {
+/**
+ * The drafting page: the assistant's chat on one side, and on the other the
+ * agreement as it stands (or, until the assistant knows which one the user
+ * needs, the documents it can draft) with a PDF download.
+ */
+export function DocumentCreator({ templates }: { templates: DocumentTemplate[] }) {
   const today = useToday();
-  const [values, setValues] = useState<NdaValues>(defaultNdaValues);
+  const [draft, setDraft] = useState<Draft | null>(null);
   const chatInput = useRef<HTMLTextAreaElement>(null);
-  // Errors are shown only once the user has tried to download.
+  // Missing fields are shown only once the user has tried to download.
   const [showErrors, setShowErrors] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // The effective date follows today until the assistant sets one (it never clears it again).
-  const effectiveValues = { ...values, effectiveDate: values.effectiveDate || today };
-  const coverPage = fillCoverPage(coverPageTemplate, effectiveValues);
-  const errors = validateNda(effectiveValues);
-  const errorCount = Object.keys(errors).length;
-  const unsupported = unsupportedPdfCharacters(effectiveValues);
+  // Dates that follow today do so until the assistant sets one.
+  const current = draft && withTodaysDate(draft, today);
+  const coverPage = current ? coverPageOf(current) : "";
+  const missing = current ? missingOf(current) : [];
+  const unsupported = current ? unsupportedPdfCharacters(textsOf(current)) : [];
 
-  /** Sends the conversation and the agreement as it stands; applies the fields the assistant filled in. */
+  /** Sends the conversation and the document as it stands; applies the document and fields the assistant chose. */
   async function respond(history: ChatMessage[]): Promise<string> {
-    const { reply, updates } = await requestNdaTurn(history, effectiveValues, today);
-    setValues((current) => applyNdaUpdates(current, updates));
-    return reply;
+    const turn = await requestTurn(history, draft?.template.definition.id ?? null, current?.values ?? {}, today);
+    const next = nextDraft(draft, turn.documentType, turn.updates, templates);
+    if (next?.template !== draft?.template) {
+      // Another document: the previous one's warnings no longer apply.
+      setShowErrors(false);
+      setError(null);
+    }
+    setDraft(next);
+    return turn.reply;
   }
 
   async function downloadPdf() {
+    if (!current) return;
     setError(null);
-    if (errorCount > 0) {
+    if (missing.length > 0) {
       setShowErrors(true);
       // The missing details are given to the assistant, so send the user back to the chat.
       chatInput.current?.focus();
@@ -89,16 +83,18 @@ export function NdaCreator({ coverPageTemplate, standardTerms }: NdaCreatorProps
     setDownloading(true);
     try {
       // Loaded on demand: the PDF renderer is large and only needed for downloads.
-      const [{ pdf }, { NdaPdf, registerNdaFonts }] = await Promise.all([
+      const [{ pdf }, { DocumentPdf, registerPdfFonts }] = await Promise.all([
         import("@react-pdf/renderer"),
-        import("./NdaPdf"),
+        import("./DocumentPdf"),
       ]);
-      registerNdaFonts("/fonts");
-      const blob = await pdf(<NdaPdf coverPage={coverPage} standardTerms={standardTerms} />).toBlob();
+      registerPdfFonts("/fonts");
+      const blob = await pdf(
+        <DocumentPdf title={current.template.definition.name} coverPage={coverPage} standardTerms={current.template.standardTerms} />,
+      ).toBlob();
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = "Mutual-NDA.pdf";
+      link.download = pdfFileName(current);
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (err) {
@@ -117,26 +113,24 @@ export function NdaCreator({ coverPageTemplate, standardTerms }: NdaCreatorProps
         {/* Same height as the Preview row, whose button sets it, so the two headings line up. */}
         <h2 className="flex min-h-9 items-center text-sm font-semibold uppercase tracking-wide text-navy">Assistant</h2>
         {/* Sending waits for hydration: the assistant needs today's date from the browser. */}
-        <ChatPanel greeting={NDA_GREETING} respond={respond} ready={today !== ""} inputRef={chatInput} />
+        <ChatPanel greeting={GREETING} respond={respond} ready={today !== ""} inputRef={chatInput} />
       </aside>
 
       <section className="flex min-h-0 flex-col gap-3 lg:max-h-[calc(100dvh-var(--header-h)-var(--page-title-h)-3rem)]">
-        <div className="flex items-center justify-between gap-4">
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-navy">Preview</h2>
-          <button
-            type="button"
-            onClick={downloadPdf}
-            disabled={downloading}
-            className={submitButtonClass}
-          >
-            {downloading ? "Preparing PDF…" : "Download PDF"}
-          </button>
+        <div className="flex min-h-9 items-center justify-between gap-4">
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-navy">
+            {current ? `Preview: ${current.template.definition.name}` : "Documents I can draft"}
+          </h2>
+          {current && (
+            <button type="button" onClick={downloadPdf} disabled={downloading} className={submitButtonClass}>
+              {downloading ? "Preparing PDF…" : "Download PDF"}
+            </button>
+          )}
         </div>
-        {showErrors && errorCount > 0 && (
+        {showErrors && missing.length > 0 && (
           <ErrorAlert>
-            Complete {errorCount === 1 ? "1 required field" : `${errorCount} required fields`} before downloading the PDF.
-            {" "}Tell the assistant the{" "}
-            {(Object.keys(errors) as NdaField[]).map(fieldLabel).join(", ")}.
+            Complete {missing.length === 1 ? "1 required field" : `${missing.length} required fields`} before downloading the PDF.
+            {" "}Tell the assistant the {missing.join(", ")}.
           </ErrorAlert>
         )}
         {error && <ErrorAlert>{error}</ErrorAlert>}
@@ -146,16 +140,39 @@ export function NdaCreator({ coverPageTemplate, standardTerms }: NdaCreatorProps
             <span className="font-medium">{unsupported.join(" ")}</span>. Latin, Greek and Cyrillic text is supported.
           </p>
         )}
-        {/* Focusable so keyboard users can scroll the preview pane. */}
+        {/* Focusable so keyboard users can scroll the pane. */}
         <div
           role="region"
-          aria-label="Agreement preview"
+          aria-label={current ? "Agreement preview" : "Documents I can draft"}
           tabIndex={0}
           className="rounded-lg border border-gray-200 border-t-4 border-t-primary bg-white p-8 shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary lg:min-h-0 lg:flex-1 lg:overflow-y-auto sm:p-12"
         >
-          <NdaPreview coverPage={coverPage} standardTerms={standardTerms} />
+          {current ? (
+            <DocumentPreview coverPage={coverPage} standardTerms={current.template.standardTerms} />
+          ) : (
+            <DocumentList templates={templates} />
+          )}
         </div>
       </section>
+    </div>
+  );
+}
+
+/** What the assistant can draft, shown until it knows which document the user needs. */
+function DocumentList({ templates }: { templates: DocumentTemplate[] }) {
+  return (
+    <div>
+      <p className="mb-4 text-sm text-muted">
+        Tell the assistant what you need. It will pick the right agreement (or suggest the closest one) and fill it in with you.
+      </p>
+      <ul className="grid gap-3 sm:grid-cols-2">
+        {templates.map(({ definition }) => (
+          <li key={definition.id} className="rounded-md border border-gray-200 p-3">
+            <p className="font-semibold text-navy">{definition.name}</p>
+            <p className="text-sm text-muted">{definition.summary}</p>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

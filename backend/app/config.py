@@ -6,6 +6,7 @@ from pathlib import Path
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 REPO_DIR = BACKEND_DIR.parent
+DEFAULT_DOCUMENTS_PATH = REPO_DIR / "documents.json"
 
 
 @dataclass(frozen=True)
@@ -20,6 +21,8 @@ class Settings:
     openai_api_key: str | None = field(default=None, repr=False)
     # OpenAI model name, e.g. "gpt-5.4-mini"; None means the default in app/llm.py.
     openai_model: str | None = None
+    # The document types the assistant can draft (see app/documents.py).
+    documents_path: Path = DEFAULT_DOCUMENTS_PATH
 
 
 def get_settings() -> Settings:
@@ -29,6 +32,7 @@ def get_settings() -> Settings:
         openrouter_api_key=_env("OPENROUTER_API_KEY"),
         openai_api_key=_env("OPENAI_API_KEY"),
         openai_model=_env("OPENAI_MODEL"),
+        documents_path=Path(os.environ.get("PRELEGAL_DOCUMENTS_PATH", DEFAULT_DOCUMENTS_PATH)),
     )
 
 

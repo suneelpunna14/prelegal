@@ -7,6 +7,9 @@
  * so a change to the template fails loudly instead of producing a half-filled NDA.
  */
 
+import { formatDate, isValidIsoDate, MAX_YEAR, MIN_YEAR } from "./dates";
+import { inline, paragraphs } from "./markdown";
+
 export interface Party {
   name: string;
   title: string;
@@ -73,26 +76,6 @@ const PARTY_ROWS: { label: string; field: keyof Party; emptyCells: number }[] = 
   { label: "Notice Address <label>Use either email or postal address</label>", field: "noticeAddress", emptyCells: 2 },
 ];
 
-/** Backslash-escapes characters that Markdown or inline HTML would interpret. */
-function escapeMarkdown(text: string): string {
-  return text.replace(/[\\`*_{}[\]()#+\-.!|~<>&]/g, "\\$&");
-}
-
-/** Escapes a single-line value, collapsing any line breaks into spaces. */
-function inline(text: string): string {
-  return escapeMarkdown(text.replace(/\s+/g, " ").trim());
-}
-
-/** Escapes a multi-line value, turning each non-empty line into its own paragraph. */
-function paragraphs(text: string): string {
-  return text
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .map(escapeMarkdown)
-    .join("\n\n");
-}
-
 function years(count: number): string {
   return `${count} year${count === 1 ? "" : "s"}`;
 }
@@ -100,44 +83,6 @@ function years(count: number): string {
 /** Allowed length of the MNDA and confidentiality terms, in years (also in backend/app/nda_chat.py). */
 export const MIN_TERM_YEARS = 1;
 export const MAX_TERM_YEARS = 10;
-
-/** Earliest and latest years accepted for the effective date (also in backend/app/nda_chat.py). */
-export const MIN_YEAR = 1900;
-export const MAX_YEAR = 2199;
-
-/**
- * True for a real calendar date written as YYYY-MM-DD within MIN_YEAR..MAX_YEAR.
- * Browsers' date inputs accept 5- and 6-digit years, and `Date` silently rolls
- * over impossible days such as February 30, so both are rejected here.
- */
-export function isValidIsoDate(isoDate: string): boolean {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
-  if (!match) return false;
-  const [year, month, day] = match.slice(1).map(Number);
-  const date = new Date(Date.UTC(year, month - 1, day));
-  return (
-    year >= MIN_YEAR &&
-    year <= MAX_YEAR &&
-    date.getUTCFullYear() === year &&
-    date.getUTCMonth() === month - 1 &&
-    date.getUTCDate() === day
-  );
-}
-
-/**
- * Formats an ISO date (YYYY-MM-DD) as e.g. "December 8, 2026", independent of time
- * zone. Returns "" for anything that is not a valid date, so callers fall back to
- * the template placeholder instead of printing "Invalid Date".
- */
-export function formatDate(isoDate: string): string {
-  if (!isValidIsoDate(isoDate)) return "";
-  return new Date(`${isoDate}T00:00:00Z`).toLocaleDateString("en-US", {
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-    timeZone: "UTC",
-  });
-}
 
 /**
  * Replaces each key of `replacements` in `template` in a single pass, so text that
@@ -227,25 +172,4 @@ export function validateNda(values: NdaValues): NdaErrors {
     }
   }
   return errors;
-}
-
-/**
- * Characters the PDF's embedded font (Noto Serif) can draw: Latin with all its
- * extensions and diacritics, Greek, Cyrillic, Vietnamese, and common punctuation,
- * currency and legal symbols. Anything else (e.g. Chinese, Japanese, Korean,
- * Arabic, Hebrew, Devanagari, emoji) would print as an empty box.
- */
-const PDF_SUPPORTED = /[\t\n\r -~ -ͯͰ-ϿЀ-ԯḀ-ỿ -⁤₠-⃀№™]/u;
-
-/** The distinct characters in the user's input that the PDF font cannot draw, in order of appearance. */
-export function unsupportedPdfCharacters(values: NdaValues): string[] {
-  const text = [
-    values.purpose,
-    values.governingLaw,
-    values.jurisdiction,
-    values.modifications,
-    ...Object.values(values.party1),
-    ...Object.values(values.party2),
-  ].join("");
-  return [...new Set([...text].filter((char) => !PDF_SUPPORTED.test(char)))];
 }

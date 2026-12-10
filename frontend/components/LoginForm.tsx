@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { NDA_PATH } from "@/lib/routes";
+import { DRAFT_PATH } from "@/lib/routes";
 import { saveSession, useSession, validateLogin, type LoginInput } from "@/lib/session";
 import { ErrorAlert, Field, focusFirstInvalid, inputClass, requiredFieldProps, submitButtonClass } from "./FormField";
 
@@ -20,7 +20,7 @@ export function LoginForm() {
 
   // Already signed in (including from another tab): go straight into the app.
   useEffect(() => {
-    if (status === "signedIn") router.replace(NDA_PATH);
+    if (status === "signedIn") router.replace(DRAFT_PATH);
   }, [status, router]);
 
   function handleSubmit(event: FormEvent) {
@@ -35,7 +35,7 @@ export function LoginForm() {
       setSaveError("Could not sign you in because this browser blocked storage. Allow site data and try again.");
       return;
     }
-    router.replace(NDA_PATH);
+    router.replace(DRAFT_PATH);
   }
 
   if (status === "signedIn") {

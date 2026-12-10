@@ -43,72 +43,74 @@ textarea::placeholder {
   color: var(--color-muted);
 }
 
-/* Rendered NDA preview: styled like the downloaded PDF. */
-.nda-document {
+/* Rendered agreement preview: styled like the downloaded PDF. */
+.legal-document {
   font-family: "Times New Roman", Times, serif;
   font-size: 0.95rem;
   line-height: 1.6;
   color: #111827;
 }
-.nda-document h1 {
+.legal-document h1 {
   font-size: 1.6rem;
   font-weight: 700;
   text-align: center;
   margin-bottom: 1.25rem;
 }
-.nda-document h2 {
+.legal-document h2 {
   font-size: 1.05rem;
   font-weight: 700;
   margin: 0.75rem 0 0.5rem;
 }
-.nda-document h3 {
+.legal-document h3 {
   font-size: 1rem;
   font-weight: 700;
   margin: 1.1rem 0 0.25rem;
 }
-.nda-document p {
+.legal-document p {
   margin-bottom: 0.6rem;
 }
-.nda-document ol {
+.legal-document ol {
   list-style: decimal;
   padding-left: 1.5rem;
 }
-.nda-document ol > li {
+.legal-document ol > li {
   margin-bottom: 0.6rem;
 }
-.nda-document ul {
+.legal-document ul {
   list-style: none;
   margin-bottom: 0.6rem;
 }
-.nda-document ul > li {
+.legal-document ul > li {
   margin-bottom: 0.35rem;
 }
-.nda-document input[type="checkbox"] {
+.legal-document input[type="checkbox"] {
   margin-right: 0.5rem;
 }
-.nda-document a {
+.legal-document a {
   color: var(--color-primary-dark);
 }
-.nda-document label {
+.legal-document label {
   display: block;
   font-size: 0.75rem;
   color: #6b7280;
 }
-.nda-document .coverpage_link {
+/* Section headings and the defined field names the standard terms refer to (e.g. "Customer", "Fees"). */
+.legal-document [class^="header_"],
+.legal-document [class$="_link"] {
   font-weight: 600;
 }
-.nda-document table {
+.legal-document table {
   width: 100%;
   border-collapse: collapse;
   margin: 1rem 0;
 }
-.nda-document th,
-.nda-document td {
+.legal-document th,
+.legal-document td {
   border: 1px solid #9ca3af;
   padding: 0.5rem 0.6rem;
   height: 2.4rem;
 }
-.nda-page-break {
+.document-page-break {
   margin: 2.5rem 0;
   border: 0;
   border-top: 2px dashed var(--color-gray-text);

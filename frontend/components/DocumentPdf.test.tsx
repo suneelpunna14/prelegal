@@ -2,16 +2,17 @@ import path from "node:path";
 import { renderToBuffer } from "@react-pdf/renderer";
 import { beforeAll, describe, expect, it } from "vitest";
 import { defaultNdaValues, fillCoverPage, type NdaValues } from "@/lib/nda";
-import { loadMutualNdaTemplates } from "@/lib/templates";
+import { emptyFieldValues, generateCoverPage } from "@/lib/documents";
 import { pdfPages, pdfText } from "@/test/pdfText";
-import { NdaPdf, registerNdaFonts } from "./NdaPdf";
+import { loadNdaTemplates, loadTemplate } from "@/test/templates";
+import { DocumentPdf, registerPdfFonts } from "./DocumentPdf";
 
 let coverPage: string;
 let standardTerms: string;
 
 beforeAll(async () => {
-  registerNdaFonts(path.resolve(import.meta.dirname, "../public/fonts"));
-  ({ coverPage, standardTerms } = await loadMutualNdaTemplates());
+  registerPdfFonts(path.resolve(import.meta.dirname, "../public/fonts"));
+  ({ coverPage, standardTerms } = await loadNdaTemplates());
 });
 
 const values: NdaValues = {
@@ -30,11 +31,13 @@ const values: NdaValues = {
 };
 
 async function render(v: NdaValues) {
-  const buffer = await renderToBuffer(<NdaPdf coverPage={fillCoverPage(coverPage, v)} standardTerms={standardTerms} />);
+  const buffer = await renderToBuffer(
+    <DocumentPdf title="Mutual Non-Disclosure Agreement" coverPage={fillCoverPage(coverPage, v)} standardTerms={standardTerms} />,
+  );
   return new Uint8Array(buffer);
 }
 
-describe("NdaPdf", () => {
+describe("DocumentPdf: Mutual NDA", () => {
   let pdf: Uint8Array;
   let text: string;
 
@@ -137,5 +140,31 @@ describe("NdaPdf", () => {
     const defaultsText = await pdfText(await render(defaultNdaValues));
     expect(defaultsText).toContain("[Today’s date]");
     expect(defaultsText).toContain("[X] Expires 1 year from Effective Date.");
+  }, 30_000);
+});
+
+describe("DocumentPdf: a generated cover page", () => {
+  it("renders the key terms, the signature table and the standard terms, with no template markup", async () => {
+    const csa = await loadTemplate("cloud-service-agreement");
+    const values = {
+      ...emptyFieldValues(csa.definition),
+      "customer.company": "Acme Inc",
+      "provider.company": "Globex LLC",
+      effectiveDate: "2027-01-15",
+      fees: "$12,000 per year",
+    };
+    const buffer = await renderToBuffer(
+      <DocumentPdf title={csa.definition.name} coverPage={generateCoverPage(csa.definition, values)} standardTerms={csa.standardTerms} />,
+    );
+    const pages = await pdfPages(new Uint8Array(buffer));
+    const text = pages.join("\n");
+
+    expect(pages[0]).toMatch(/^Cloud Service Agreement/);
+    for (const expected of ["Cover Page", "January 15, 2027", "$12,000 per year", "Acme Inc", "Globex LLC", "[Subscription Period]", "Access and Use."]) {
+      expect(text).toContain(expected);
+    }
+    expect(text).not.toContain("<span");
+    expect(text).not.toContain("\\[");
+    expect(pages.findIndex((page) => page.includes("Access and Use."))).toBeGreaterThan(0);
   }, 30_000);
 });

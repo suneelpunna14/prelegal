@@ -1,0 +1,209 @@
+{
+  "documents": [
+    {
+      "id": "mutual-nda",
+      "name": "Mutual Non-Disclosure Agreement",
+      "summary": "Two parties share confidential information with each other for a stated purpose (e.g. evaluating a deal) and agree to protect it.",
+      "coverPage": "Mutual-NDA-coverpage.md",
+      "standardTerms": "Mutual-NDA.md"
+    },
+    {
+      "id": "cloud-service-agreement",
+      "name": "Cloud Service Agreement",
+      "summary": "A SaaS provider gives a customer access to its cloud service: subscription, fees, support, warranties, liability and termination.",
+      "standardTerms": "CSA.md",
+      "parties": [
+        { "key": "customer", "label": "Customer" },
+        { "key": "provider", "label": "Provider" }
+      ],
+      "fields": [
+        { "key": "effectiveDate", "label": "Effective Date", "description": "The date the agreement starts.", "type": "date", "required": true, "default": "today" },
+        { "key": "cloudService", "label": "Cloud Service", "description": "The product or service the customer subscribes to.", "type": "text", "required": true },
+        { "key": "subscriptionPeriod", "label": "Subscription Period", "description": "How long the subscription lasts, e.g. 1 year from the Order Date.", "type": "text", "required": true },
+        { "key": "fees", "label": "Fees", "description": "What the customer pays and when, e.g. $12,000 per year, invoiced annually in advance.", "type": "longtext", "required": true },
+        { "key": "technicalSupport", "label": "Technical Support", "description": "The support the provider gives, e.g. email support on business days.", "type": "text", "required": false },
+        { "key": "nonRenewalNoticeDate", "label": "Non-Renewal Notice Date", "description": "How long before renewal a party must give notice not to renew, e.g. 30 days before the end of the Subscription Period.", "type": "text", "required": false },
+        { "key": "generalCapAmount", "label": "General Cap Amount", "description": "The cap on each party's liability, e.g. the fees paid in the 12 months before the claim.", "type": "text", "required": true },
+        { "key": "governingLaw", "label": "Governing Law", "description": "The state or country whose laws govern the agreement, e.g. Delaware.", "type": "text", "required": true },
+        { "key": "chosenCourts", "label": "Chosen Courts", "description": "The courts that hear disputes, e.g. the state and federal courts in New Castle County, Delaware.", "type": "text", "required": true }
+      ]
+    },
+    {
+      "id": "service-level-agreement",
+      "name": "Service Level Agreement",
+      "summary": "Supplements a cloud service agreement with uptime and support response targets, and the service credits owed when they are missed.",
+      "standardTerms": "sla.md",
+      "parties": [
+        { "key": "customer", "label": "Customer" },
+        { "key": "provider", "label": "Provider" }
+      ],
+      "fields": [
+        { "key": "effectiveDate", "label": "Effective Date", "description": "The date the SLA starts.", "type": "date", "required": true, "default": "today" },
+        { "key": "targetUptime", "label": "Target Uptime", "description": "The availability the provider commits to, e.g. 99.9% per month.", "type": "text", "required": true },
+        { "key": "targetResponseTime", "label": "Target Response Time", "description": "How fast the provider responds to support requests, e.g. 4 business hours.", "type": "text", "required": true },
+        { "key": "supportChannel", "label": "Support Channel", "description": "How the customer requests support, e.g. support@provider.com.", "type": "text", "required": true },
+        { "key": "uptimeCredit", "label": "Uptime Credit", "description": "The credit owed when uptime is missed, e.g. 10% of the monthly fees.", "type": "text", "required": true },
+        { "key": "responseTimeCredit", "label": "Response Time Credit", "description": "The credit owed when the response time is missed, e.g. 5% of the monthly fees.", "type": "text", "required": true },
+        { "key": "scheduledDowntime", "label": "Scheduled Downtime", "description": "Planned maintenance windows that do not count against uptime, e.g. Sundays 2-4am UTC.", "type": "text", "required": false }
+      ]
+    },
+    {
+      "id": "data-processing-agreement",
+      "name": "Data Processing Agreement",
+      "summary": "How a provider processes a customer's personal data as a processor (GDPR-style): subprocessors, security, data subject requests, breaches and transfers.",
+      "standardTerms": "DPA.md",
+      "parties": [
+        { "key": "customer", "label": "Customer" },
+        { "key": "provider", "label": "Provider" }
+      ],
+      "fields": [
+        { "key": "effectiveDate", "label": "Effective Date", "description": "The date the DPA starts.", "type": "date", "required": true, "default": "today" },
+        { "key": "agreement", "label": "Agreement", "description": "The main agreement this DPA supplements, e.g. the Cloud Service Agreement dated January 1, 2027.", "type": "text", "required": true },
+        { "key": "natureAndPurposeOfProcessing", "label": "Nature and Purpose of Processing", "description": "What the provider does with the personal data and why.", "type": "longtext", "required": true },
+        { "key": "categoriesOfPersonalData", "label": "Categories of Personal Data", "description": "The kinds of personal data processed, e.g. names, email addresses.", "type": "longtext", "required": true },
+        { "key": "categoriesOfDataSubjects", "label": "Categories of Data Subjects", "description": "Whose data it is, e.g. the customer's employees and end users.", "type": "longtext", "required": true },
+        { "key": "specialCategoryData", "label": "Special Category Data", "description": "Any sensitive data (health, biometrics, etc.), or None.", "type": "text", "required": false },
+        { "key": "frequencyOfTransfer", "label": "Frequency of Transfer", "description": "How often data is transferred, e.g. continuous.", "type": "text", "required": true },
+        { "key": "durationOfProcessing", "label": "Duration of Processing", "description": "How long processing lasts, e.g. the term of the Agreement.", "type": "text", "required": true },
+        { "key": "approvedSubprocessors", "label": "Approved Subprocessors", "description": "Subprocessors the customer approves, or a link to the provider's list.", "type": "longtext", "required": false },
+        { "key": "governingMemberState", "label": "Governing Member State", "description": "The EU member state whose law governs, e.g. Ireland.", "type": "text", "required": true },
+        { "key": "providerSecurityContact", "label": "Provider Security Contact", "description": "Who the customer contacts about security, e.g. security@provider.com.", "type": "text", "required": true }
+      ]
+    },
+    {
+      "id": "design-partner-agreement",
+      "name": "Design Partner Agreement",
+      "summary": "An early-stage partner gets access to a product in development in exchange for feedback.",
+      "standardTerms": "design-partner-agreement.md",
+      "parties": [
+        { "key": "provider", "label": "Provider" },
+        { "key": "partner", "label": "Partner" }
+      ],
+      "fields": [
+        { "key": "effectiveDate", "label": "Effective Date", "description": "The date the agreement starts.", "type": "date", "required": true, "default": "today" },
+        { "key": "program", "label": "Program", "description": "The product or program the partner gets access to.", "type": "text", "required": true },
+        { "key": "term", "label": "Term", "description": "How long the program lasts, e.g. 6 months from the Effective Date.", "type": "text", "required": true },
+        { "key": "fees", "label": "Fees", "description": "Any fees the partner pays, or None.", "type": "text", "required": true },
+        { "key": "governingLaw", "label": "Governing Law", "description": "The state or country whose laws govern the agreement, e.g. Delaware.", "type": "text", "required": true },
+        { "key": "chosenCourts", "label": "Chosen Courts", "description": "The courts that hear disputes, e.g. the state and federal courts in New Castle County, Delaware.", "type": "text", "required": true }
+      ]
+    },
+    {
+      "id": "professional-services-agreement",
+      "name": "Professional Services Agreement",
+      "summary": "A provider performs services for a customer under statements of work (SOWs): deliverables, IP, fees, warranties and liability.",
+      "standardTerms": "psa.md",
+      "parties": [
+        { "key": "customer", "label": "Customer" },
+        { "key": "provider", "label": "Provider" }
+      ],
+      "fields": [
+        { "key": "effectiveDate", "label": "Effective Date", "description": "The date the agreement starts.", "type": "date", "required": true, "default": "today" },
+        { "key": "deliverables", "label": "Deliverables", "description": "The services and deliverables in the first statement of work.", "type": "longtext", "required": true },
+        { "key": "fees", "label": "Fees", "description": "What the customer pays for the services, e.g. $150 per hour or a fixed $20,000.", "type": "longtext", "required": true },
+        { "key": "paymentPeriod", "label": "Payment Period", "description": "How long the customer has to pay an invoice, e.g. 30 days.", "type": "text", "required": true },
+        { "key": "sowTerm", "label": "SOW Term", "description": "How long the statement of work lasts, e.g. until the deliverables are accepted.", "type": "text", "required": false },
+        { "key": "rejectionPeriod", "label": "Rejection Period", "description": "How long the customer has to reject a deliverable, e.g. 10 business days.", "type": "text", "required": false },
+        { "key": "customerObligations", "label": "Customer Obligations", "description": "What the customer must provide, e.g. access to systems and staff.", "type": "longtext", "required": false },
+        { "key": "generalCapAmount", "label": "General Cap Amount", "description": "The cap on each party's liability, e.g. the fees paid under the SOW.", "type": "text", "required": true },
+        { "key": "governingLaw", "label": "Governing Law", "description": "The state or country whose laws govern the agreement, e.g. Delaware.", "type": "text", "required": true },
+        { "key": "chosenCourts", "label": "Chosen Courts", "description": "The courts that hear disputes, e.g. the state and federal courts in New Castle County, Delaware.", "type": "text", "required": true }
+      ]
+    },
+    {
+      "id": "partnership-agreement",
+      "name": "Partnership Agreement",
+      "summary": "A company and a business partner agree on each party's obligations, payments, trademark use, territory and escalation.",
+      "standardTerms": "Partnership-Agreement.md",
+      "parties": [
+        { "key": "company", "label": "Company" },
+        { "key": "partner", "label": "Partner" }
+      ],
+      "fields": [
+        { "key": "effectiveDate", "label": "Effective Date", "description": "The date the agreement starts.", "type": "date", "required": true, "default": "today" },
+        { "key": "obligations", "label": "Obligations", "description": "What each party will do under the partnership, e.g. referrals, co-marketing.", "type": "longtext", "required": true },
+        { "key": "territory", "label": "Territory", "description": "Where the partnership applies, e.g. North America.", "type": "text", "required": false },
+        { "key": "paymentSchedule", "label": "Payment Schedule", "description": "What is paid and when, e.g. 20% revenue share paid quarterly, or None.", "type": "longtext", "required": true },
+        { "key": "endDate", "label": "End Date", "description": "When the partnership ends, e.g. 2 years from the Effective Date.", "type": "text", "required": true },
+        { "key": "generalCapAmount", "label": "General Cap Amount", "description": "The cap on each party's liability, e.g. $100,000.", "type": "text", "required": true },
+        { "key": "governingLaw", "label": "Governing Law", "description": "The state or country whose laws govern the agreement, e.g. Delaware.", "type": "text", "required": true },
+        { "key": "chosenCourts", "label": "Chosen Courts", "description": "The courts that hear disputes, e.g. the state and federal courts in New Castle County, Delaware.", "type": "text", "required": true }
+      ]
+    },
+    {
+      "id": "business-associate-agreement",
+      "name": "Business Associate Agreement",
+      "summary": "Under HIPAA, how a provider (business associate) may use, disclose and safeguard a company's protected health information.",
+      "standardTerms": "BAA.md",
+      "parties": [
+        { "key": "company", "label": "Company" },
+        { "key": "provider", "label": "Provider" }
+      ],
+      "fields": [
+        { "key": "effectiveDate", "label": "BAA Effective Date", "description": "The date the BAA starts.", "type": "date", "required": true, "default": "today" },
+        { "key": "agreement", "label": "Agreement", "description": "The main agreement under which the provider handles PHI, e.g. the Cloud Service Agreement dated January 1, 2027.", "type": "text", "required": true },
+        { "key": "breachNotificationPeriod", "label": "Breach Notification Period", "description": "How soon the provider reports a breach, e.g. 10 business days after discovery.", "type": "text", "required": true },
+        { "key": "limitations", "label": "Limitations", "description": "Any limits on how the provider may use or disclose PHI, or None.", "type": "longtext", "required": false }
+      ]
+    },
+    {
+      "id": "software-license-agreement",
+      "name": "Software License Agreement",
+      "summary": "A provider licenses on-premise or downloadable software to a customer: license grant, restrictions, support, fees and liability.",
+      "standardTerms": "Software-License-Agreement.md",
+      "parties": [
+        { "key": "customer", "label": "Customer" },
+        { "key": "provider", "label": "Provider" }
+      ],
+      "fields": [
+        { "key": "effectiveDate", "label": "Effective Date", "description": "The date the agreement starts.", "type": "date", "required": true, "default": "today" },
+        { "key": "software", "label": "Software", "description": "The software being licensed.", "type": "text", "required": true },
+        { "key": "subscriptionPeriod", "label": "Subscription Period", "description": "How long the license lasts, e.g. 1 year from the Order Date.", "type": "text", "required": true },
+        { "key": "permittedUses", "label": "Permitted Uses", "description": "What the customer may use the software for, e.g. internal business purposes.", "type": "longtext", "required": true },
+        { "key": "licenseLimits", "label": "License Limits", "description": "Any limits, e.g. up to 50 users or 2 servers.", "type": "text", "required": false },
+        { "key": "fees", "label": "Fees", "description": "What the customer pays and when, e.g. $10,000 per year, invoiced annually.", "type": "longtext", "required": true },
+        { "key": "warrantyPeriod", "label": "Warranty Period", "description": "How long the software warranty lasts, e.g. 90 days from delivery.", "type": "text", "required": false },
+        { "key": "generalCapAmount", "label": "General Cap Amount", "description": "The cap on each party's liability, e.g. the fees paid in the 12 months before the claim.", "type": "text", "required": true },
+        { "key": "governingLaw", "label": "Governing Law", "description": "The state or country whose laws govern the agreement, e.g. Delaware.", "type": "text", "required": true },
+        { "key": "chosenCourts", "label": "Chosen Courts", "description": "The courts that hear disputes, e.g. the state and federal courts in New Castle County, Delaware.", "type": "text", "required": true }
+      ]
+    },
+    {
+      "id": "pilot-agreement",
+      "name": "Pilot Agreement",
+      "summary": "A customer evaluates a product for a limited pilot period before deciding to buy.",
+      "standardTerms": "Pilot-Agreement.md",
+      "parties": [
+        { "key": "customer", "label": "Customer" },
+        { "key": "provider", "label": "Provider" }
+      ],
+      "fields": [
+        { "key": "effectiveDate", "label": "Effective Date", "description": "The date the pilot starts.", "type": "date", "required": true, "default": "today" },
+        { "key": "product", "label": "Product", "description": "The product being piloted.", "type": "text", "required": true },
+        { "key": "pilotPeriod", "label": "Pilot Period", "description": "How long the pilot lasts, e.g. 90 days from the Effective Date.", "type": "text", "required": true },
+        { "key": "fees", "label": "Fees", "description": "Any fees for the pilot, or None.", "type": "text", "required": true },
+        { "key": "generalCapAmount", "label": "General Cap Amount", "description": "The cap on each party's liability, e.g. $10,000.", "type": "text", "required": true },
+        { "key": "governingLaw", "label": "Governing Law", "description": "The state or country whose laws govern the agreement, e.g. Delaware.", "type": "text", "required": true },
+        { "key": "chosenCourts", "label": "Chosen Courts", "description": "The courts that hear disputes, e.g. the state and federal courts in New Castle County, Delaware.", "type": "text", "required": true }
+      ]
+    },
+    {
+      "id": "ai-addendum",
+      "name": "AI Addendum",
+      "summary": "Supplements a customer agreement for products with AI features: use of AI services, ownership of input and output, and model training.",
+      "standardTerms": "AI-Addendum.md",
+      "parties": [
+        { "key": "customer", "label": "Customer" },
+        { "key": "provider", "label": "Provider" }
+      ],
+      "fields": [
+        { "key": "effectiveDate", "label": "Effective Date", "description": "The date the addendum starts.", "type": "date", "required": true, "default": "today" },
+        { "key": "agreement", "label": "Agreement", "description": "The customer agreement this addendum supplements, e.g. the Cloud Service Agreement dated January 1, 2027.", "type": "text", "required": true },
+        { "key": "trainingData", "label": "Training Data", "description": "Customer data the provider may use to train models, or None (no training allowed).", "type": "text", "required": true },
+        { "key": "trainingPurposes", "label": "Training Purposes", "description": "What training is allowed for, or None.", "type": "text", "required": false },
+        { "key": "trainingRestrictions", "label": "Training Restrictions", "description": "Limits on training, e.g. data must be de-identified, or None.", "type": "text", "required": false },
+        { "key": "improvementRestrictions", "label": "Improvement Restrictions", "description": "Limits on using input and output to improve the AI system, or None.", "type": "text", "required": false }
+      ]
+    }
+  ]
+}
