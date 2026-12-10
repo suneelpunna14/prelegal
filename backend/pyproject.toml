@@ -5,6 +5,8 @@ description = "Prelegal API and web server"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.166.0",
+    "litellm>=1.113.1",
+    "pydantic>=2.14.4",
     "uvicorn[standard]>=0.56.0",
 ]
 

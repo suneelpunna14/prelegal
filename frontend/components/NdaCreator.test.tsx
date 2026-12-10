@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { NdaUpdates } from "@/lib/ndaChat";
 import { loadMutualNdaTemplates } from "@/lib/templates";
+import { ndaTurn } from "@/test/ndaUpdates";
 import { NdaCreator } from "./NdaCreator";
 
 // The real PDF renderer is covered by NdaPdf.test.tsx; here we only check how the
@@ -15,6 +17,7 @@ vi.mock("./NdaPdf", () => ({ NdaPdf: (props: object) => props, registerNdaFonts:
 
 let coverPage: string;
 let standardTerms: string;
+let fetchMock: ReturnType<typeof vi.fn<(url: string, init: RequestInit) => Promise<Response>>>;
 
 beforeAll(async () => {
   ({ coverPage, standardTerms } = await loadMutualNdaTemplates());
@@ -28,11 +31,14 @@ beforeEach(() => {
   registerNdaFonts.mockClear();
   URL.createObjectURL = vi.fn(() => "blob:nda");
   URL.revokeObjectURL = vi.fn();
+  fetchMock = vi.fn();
+  vi.stubGlobal("fetch", fetchMock);
 });
 
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 function renderCreator() {
@@ -40,90 +46,81 @@ function renderCreator() {
   return { preview: () => document.querySelector("article.nda-document") as HTMLElement };
 }
 
-const party = (title: string) => within(screen.getByRole("group", { name: title }));
-const effectiveDate = () => screen.getByLabelText(/effective date/i);
-const downloadButton = () => screen.getByRole("button", { name: "Download PDF" });
-const change = (el: HTMLElement, value: string) => fireEvent.change(el, { target: { value } });
+const party = (company: string, name: string, noticeAddress: string) => ({ company, name, noticeAddress, title: null });
 
-/** Fills every required field (Purpose already has a default). */
-function fillRequired() {
-  change(screen.getByRole("textbox", { name: /governing law/i }), "Delaware");
-  change(screen.getByRole("textbox", { name: /jurisdiction/i }), "New Castle, DE");
-  for (const [title, company, name, address] of [
-    ["Party 1", "Acme Inc", "Jane Doe", "jane@acme.test"],
-    ["Party 2", "Globex LLC", "John Roe", "john@globex.test"],
-  ]) {
-    change(party(title).getByRole("textbox", { name: "Company" }), company);
-    change(party(title).getByRole("textbox", { name: "Print name" }), name);
-    change(party(title).getByRole("textbox", { name: "Notice address" }), address);
-  }
+/** Every required field (Purpose already has a default and the date follows today). */
+const allRequired: Partial<NdaUpdates> = {
+  governingLaw: "Delaware",
+  jurisdiction: "New Castle, DE",
+  party1: party("Acme Inc", "Jane Doe", "jane@acme.test"),
+  party2: party("Globex LLC", "John Roe", "john@globex.test"),
+};
+
+/** Queues the assistant's next answer. */
+function assistantReplies(updates: Partial<NdaUpdates>, reply = "Noted.") {
+  fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(ndaTurn(updates, reply)), { status: 200 }));
 }
+
+/** Types a message, sends it and waits for the assistant's reply to appear. */
+async function say(user: ReturnType<typeof userEvent.setup>, text: string) {
+  const replies = () => within(screen.getByRole("log")).queryAllByText("Assistant:", { selector: "span" }).length;
+  const before = replies();
+  await user.type(screen.getByRole("textbox", { name: "Message" }), text);
+  await user.click(screen.getByRole("button", { name: "Send" }));
+  await waitFor(() => expect(replies()).toBeGreaterThan(before));
+}
+
+async function fillRequired(user: ReturnType<typeof userEvent.setup>) {
+  assistantReplies(allRequired, "All set. Review the preview and click Download PDF.");
+  await say(user, "Acme (Jane Doe, jane@acme.test) and Globex (John Roe, john@globex.test), Delaware law, New Castle courts");
+}
+
+const downloadButton = () => screen.getByRole("button", { name: "Download PDF" });
+const lastRequestBody = () => JSON.parse(fetchMock.mock.calls.at(-1)![1].body as string);
 
 /** Makes link clicks record instead of navigating, and returns the spy. */
 const stubLinkClicks = () => vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
 
-describe("NdaCreator: effective date", () => {
-  it("defaults to today's local date", () => {
-    const { preview } = renderCreator();
-    expect(effectiveDate()).toHaveValue("2026-12-08");
-    expect(preview()).toHaveTextContent("December 8, 2026");
-  });
-
-  it("uses the local date late in the evening, not the UTC date", () => {
-    vi.setSystemTime(new Date(2026, 11, 31, 23, 59));
+describe("NdaCreator: chat", () => {
+  it("greets the user before anything is sent", () => {
     renderCreator();
-    expect(effectiveDate()).toHaveValue("2026-12-31");
+    expect(screen.getByRole("log")).toHaveTextContent("I'll help you draft a Mutual NDA");
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("rolls the default over to the new day after midnight", () => {
-    vi.setSystemTime(new Date(2026, 11, 8, 23, 59));
-    const { preview } = renderCreator();
-    expect(effectiveDate()).toHaveValue("2026-12-08");
-
-    vi.setSystemTime(new Date(2026, 11, 9, 0, 1));
-    act(() => {
-      document.dispatchEvent(new Event("visibilitychange"));
-    });
-    expect(effectiveDate()).toHaveValue("2026-12-09");
-    expect(preview()).toHaveTextContent("December 9, 2026");
-  });
-
-  it("keeps a date the user picked when the day changes", () => {
+  it("sends the conversation, the current values and today's date", async () => {
+    const user = userEvent.setup();
     renderCreator();
-    change(effectiveDate(), "2027-03-01");
-    vi.setSystemTime(new Date(2026, 11, 9, 9, 0));
-    act(() => {
-      document.dispatchEvent(new Event("visibilitychange"));
-    });
-    expect(effectiveDate()).toHaveValue("2027-03-01");
+    assistantReplies({ party1: party("Acme Inc", "", "") }, "Who signs for Acme?");
+    await say(user, "Acme and Globex");
+
+    const body = lastRequestBody();
+    expect(body.today).toBe("2026-12-08");
+    expect(body.values.effectiveDate).toBe("2026-12-08");
+    expect(body.messages).toEqual([
+      { role: "assistant", content: expect.stringContaining("Mutual NDA") },
+      { role: "user", content: "Acme and Globex" },
+    ]);
+
+    assistantReplies({});
+    await say(user, "Jane Doe");
+    const second = lastRequestBody();
+    expect(second.messages).toHaveLength(4);
+    expect(second.messages[2]).toEqual({ role: "assistant", content: "Who signs for Acme?" });
+    expect(second.values.party1.company).toBe("Acme Inc");
   });
 
-  it("can be cleared, showing the placeholder instead of refilling today", () => {
-    const { preview } = renderCreator();
-    change(effectiveDate(), "");
-
-    expect(effectiveDate()).toHaveValue("");
-    expect(preview()).toHaveTextContent("Effective Date [Today’s date]");
-    expect(preview()).not.toHaveTextContent("December 8, 2026");
-  });
-
-  it("never shows 'Invalid Date' for a malformed date", () => {
-    const { preview } = renderCreator();
-    // Chrome's date input yields this when a 6-digit year is typed.
-    fireEvent.change(effectiveDate(), { target: { value: "202612-05-05" } });
-    expect(preview()).not.toHaveTextContent("Invalid Date");
-  });
-});
-
-describe("NdaCreator: live preview", () => {
-  it("updates as the form changes", async () => {
+  it("fills the preview from the assistant's updates", async () => {
     const user = userEvent.setup();
     const { preview } = renderCreator();
 
-    change(screen.getByRole("textbox", { name: /governing law/i }), "Delaware");
-    change(party("Party 1").getByRole("textbox", { name: "Company" }), "Acme Inc");
-    await user.click(screen.getByRole("radio", { name: /in perpetuity/i }));
-    await user.selectOptions(screen.getByRole("combobox", { name: "MNDA term in years" }), "3");
+    assistantReplies({
+      governingLaw: "Delaware",
+      party1: party("Acme Inc", "", ""),
+      confidentialityTerm: "perpetual",
+      mndaTermYears: 3,
+    });
+    await say(user, "Acme, Delaware law, 3 year term, confidentiality forever");
 
     expect(preview()).toHaveTextContent("Governing Law: Delaware");
     expect(within(preview()).getByRole("cell", { name: "Acme Inc" })).toBeInTheDocument();
@@ -131,99 +128,138 @@ describe("NdaCreator: live preview", () => {
     const boxes = within(preview()).getAllByRole("checkbox") as HTMLInputElement[];
     expect(boxes.map((b) => b.checked)).toEqual([true, false, false, true]);
   });
+
+  it("keeps the agreement unchanged when the assistant cannot answer", async () => {
+    const user = userEvent.setup();
+    const { preview } = renderCreator();
+    const before = preview().textContent;
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ detail: "The AI assistant is not configured." }), { status: 503 }));
+
+    await user.type(screen.getByRole("textbox", { name: "Message" }), "Acme and Globex{Enter}");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("The AI assistant is not configured.");
+    expect(preview().textContent).toBe(before);
+    expect(downloadButton()).toBeEnabled();
+  });
+});
+
+describe("NdaCreator: effective date", () => {
+  it("defaults to today's local date", () => {
+    const { preview } = renderCreator();
+    expect(preview()).toHaveTextContent("December 8, 2026");
+  });
+
+  it("uses the local date late in the evening, not the UTC date", () => {
+    vi.setSystemTime(new Date(2026, 11, 31, 23, 59));
+    const { preview } = renderCreator();
+    expect(preview()).toHaveTextContent("December 31, 2026");
+  });
+
+  it("rolls the default over to the new day after midnight", () => {
+    vi.setSystemTime(new Date(2026, 11, 8, 23, 59));
+    const { preview } = renderCreator();
+
+    vi.setSystemTime(new Date(2026, 11, 9, 0, 1));
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(preview()).toHaveTextContent("December 9, 2026");
+  });
+
+  it("keeps a date the assistant set when the day changes", async () => {
+    const user = userEvent.setup();
+    const { preview } = renderCreator();
+    assistantReplies({ effectiveDate: "2027-03-01" });
+    await say(user, "Make it effective March 1, 2027");
+    expect(preview()).toHaveTextContent("March 1, 2027");
+
+    vi.setSystemTime(new Date(2026, 11, 9, 9, 0));
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(preview()).toHaveTextContent("March 1, 2027");
+    expect(preview()).not.toHaveTextContent("December 9, 2026");
+  });
+
+  it("ignores an invalid date from the assistant", async () => {
+    const user = userEvent.setup();
+    const { preview } = renderCreator();
+    assistantReplies({ effectiveDate: "2027-02-30" });
+    await say(user, "February 30th please");
+    expect(preview()).toHaveTextContent("December 8, 2026");
+    expect(preview()).not.toHaveTextContent("Invalid Date");
+  });
 });
 
 describe("NdaCreator: validation", () => {
   it("shows no errors before the first download attempt", () => {
     renderCreator();
     expect(screen.queryByRole("alert")).toBeNull();
-    expect(document.querySelectorAll('[aria-invalid="true"]')).toHaveLength(0);
   });
 
-  it("blocks the download of an incomplete agreement and explains why", async () => {
+  it("blocks the download of an incomplete agreement, says what is missing and returns to the chat", async () => {
     const user = userEvent.setup();
     const click = stubLinkClicks();
     renderCreator();
 
     await user.click(downloadButton());
 
-    expect(screen.getByRole("alert")).toHaveTextContent("Complete 8 required fields before downloading the PDF.");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Complete 8 required fields before downloading the PDF. Tell the assistant the governing law, jurisdiction, " +
+        "Party 1 company, Party 1 signer's name, Party 1 notice address, Party 2 company, Party 2 signer's name, Party 2 notice address.",
+    );
     expect(pdf).not.toHaveBeenCalled();
     expect(click).not.toHaveBeenCalled();
-    const law = screen.getByRole("textbox", { name: /governing law/i });
-    expect(law).toHaveAttribute("aria-invalid", "true");
-    expect(law).toHaveAccessibleDescription("Enter the state whose laws govern the MNDA.");
-    expect(party("Party 2").getByRole("textbox", { name: "Notice address" })).toHaveAccessibleDescription(
-      "Enter Party 2's notice address.",
-    );
-    // Optional fields are never flagged.
-    expect(party("Party 1").getByRole("textbox", { name: "Title" })).not.toHaveAttribute("aria-invalid");
+    expect(screen.getByRole("textbox", { name: "Message" })).toHaveFocus();
   });
 
-  it("moves focus to the first invalid field", async () => {
-    const user = userEvent.setup();
-    renderCreator();
-    change(screen.getByRole("textbox", { name: /purpose/i }), "");
-
-    await user.click(downloadButton());
-    await waitFor(() => expect(screen.getByRole("textbox", { name: /purpose/i })).toHaveFocus());
-  });
-
-  it("updates the errors live as fields are fixed, then allows the download", async () => {
+  it("updates the warning as the assistant fills fields, then allows the download", async () => {
     const user = userEvent.setup();
     toBlob.mockResolvedValue(new Blob(["%PDF-"]));
     const click = stubLinkClicks();
     renderCreator();
 
     await user.click(downloadButton());
-    change(screen.getByRole("textbox", { name: /governing law/i }), "Delaware");
+    assistantReplies({ governingLaw: "Delaware" });
+    await say(user, "Delaware");
     expect(screen.getByRole("alert")).toHaveTextContent("Complete 7 required fields");
-    expect(screen.getByRole("textbox", { name: /governing law/i })).not.toHaveAttribute("aria-invalid");
+    expect(screen.getByRole("alert")).not.toHaveTextContent("governing law");
 
-    fillRequired();
+    await fillRequired(user);
     expect(screen.queryByRole("alert")).toBeNull();
     await user.click(downloadButton());
     await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
   });
 
-  it("requires an effective date once the user clears it", async () => {
+  it("requires a purpose if the assistant clears it", async () => {
     const user = userEvent.setup();
     renderCreator();
-    fillRequired();
-    change(effectiveDate(), "");
+    await fillRequired(user);
+    assistantReplies({ purpose: "" });
+    await say(user, "Remove the purpose");
 
     await user.click(downloadButton());
-    expect(screen.getByRole("alert")).toHaveTextContent("Complete 1 required field before downloading the PDF.");
-    expect(effectiveDate()).toHaveAccessibleDescription("Enter the effective date.");
-    expect(pdf).not.toHaveBeenCalled();
-  });
-
-  it("rejects an invalid effective date", async () => {
-    const user = userEvent.setup();
-    renderCreator();
-    fillRequired();
-    fireEvent.change(effectiveDate(), { target: { value: "202612-05-05" } });
-
-    await user.click(downloadButton());
-    expect(effectiveDate()).toHaveAccessibleDescription("Enter a valid date between 1900 and 2199.");
+    expect(screen.getByRole("alert")).toHaveTextContent("Complete 1 required field before downloading the PDF. Tell the assistant the purpose.");
     expect(pdf).not.toHaveBeenCalled();
   });
 });
 
 describe("NdaCreator: unsupported characters", () => {
-  it("warns about characters the PDF font cannot draw", () => {
+  it("warns about characters the PDF font cannot draw", async () => {
+    const user = userEvent.setup();
     renderCreator();
     expect(screen.queryByRole("status")).toBeNull();
 
-    change(party("Party 2").getByRole("textbox", { name: "Company" }), "株式会社 Test");
+    assistantReplies({ party2: party("株式会社 Test", "", "") });
+    await say(user, "The other side is 株式会社 Test");
     expect(screen.getByRole("status")).toHaveTextContent("they will print as empty boxes: 株 式 会 社");
   });
 
-  it("does not warn for Polish, Cyrillic or Greek text", () => {
+  it("does not warn for Polish, Cyrillic or Greek text", async () => {
+    const user = userEvent.setup();
     renderCreator();
-    change(party("Party 1").getByRole("textbox", { name: "Print name" }), "Łukasz Żółć");
-    change(party("Party 2").getByRole("textbox", { name: "Print name" }), "Иван Петров");
-    change(screen.getByRole("textbox", { name: /jurisdiction/i }), "Αθήνα");
+    assistantReplies({ party1: party("", "Łukasz Żółć", ""), party2: party("", "Иван Петров", ""), jurisdiction: "Αθήνα" });
+    await say(user, "Łukasz Żółć and Иван Петров, courts in Αθήνα");
     expect(screen.queryByRole("status")).toBeNull();
   });
 });
@@ -232,12 +268,12 @@ describe("NdaCreator: download", () => {
   it("downloads Mutual-NDA.pdf with the current values and the embedded font", async () => {
     const user = userEvent.setup();
     toBlob.mockResolvedValue(new Blob(["%PDF-"], { type: "application/pdf" }));
+    renderCreator();
+    await fillRequired(user);
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
       expect(this.download).toBe("Mutual-NDA.pdf");
       expect(this.href).toBe("blob:nda");
     });
-    renderCreator();
-    fillRequired();
 
     await user.click(downloadButton());
 
@@ -258,7 +294,7 @@ describe("NdaCreator: download", () => {
     toBlob.mockReturnValue(new Promise((resolve) => (finish = resolve)));
     stubLinkClicks();
     renderCreator();
-    fillRequired();
+    await fillRequired(user);
 
     await user.click(downloadButton());
     const busy = await screen.findByRole("button", { name: "Preparing PDF…" });
@@ -273,7 +309,7 @@ describe("NdaCreator: download", () => {
     toBlob.mockRejectedValue(new Error("boom"));
     vi.spyOn(console, "error").mockImplementation(() => {});
     renderCreator();
-    fillRequired();
+    await fillRequired(user);
 
     await user.click(downloadButton());
 
@@ -287,7 +323,7 @@ describe("NdaCreator: download", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     stubLinkClicks();
     renderCreator();
-    fillRequired();
+    await fillRequired(user);
 
     await user.click(downloadButton());
     await screen.findByRole("alert");

@@ -14,7 +14,7 @@ export default async function NdaPage() {
     <>
       <div className="mb-4 lg:mb-0 lg:h-(--page-title-h)">
         <h1 className="text-xl font-semibold text-navy">Mutual NDA Creator</h1>
-        <p className="text-sm text-muted">Fill in the key terms, review the agreement and download it as a PDF.</p>
+        <p className="text-sm text-muted">Chat with the assistant to fill in the key terms, review the agreement and download it as a PDF.</p>
       </div>
       <NdaCreator coverPageTemplate={coverPage} standardTerms={standardTerms} />
     </>

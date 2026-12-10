@@ -1,52 +1,113 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
+import type { NdaUpdates } from "../lib/ndaChat";
+import { ndaTurn } from "../test/ndaUpdates";
 import { pdfText } from "../test/pdfText";
 import { signInAs, TEST_USER, trackErrors } from "./helpers";
 
 const preview = (page: Page) => page.locator("article.nda-document");
-const partyGroup = (page: Page, title: string) => page.getByRole("group", { name: title });
+const chatLog = (page: Page) => page.getByRole("log", { name: "Conversation with the assistant" });
+const messageBox = (page: Page) => page.getByRole("textbox", { name: "Message" });
+const alertInMain = (page: Page) => page.getByRole("main").getByRole("alert");
 
-async function fillAll(page: Page) {
-  await page.getByRole("textbox", { name: /purpose/i }).fill("Exploring a joint go-to-market partnership.");
-  await page.getByLabel(/effective date/i).fill("2027-01-15");
-  await page.getByRole("combobox", { name: "MNDA term in years" }).selectOption("2");
-  await page.getByRole("radio", { name: /in perpetuity/i }).check();
-  await page.getByRole("textbox", { name: /governing law/i }).fill("Delaware");
-  await page.getByRole("textbox", { name: /jurisdiction/i }).fill("New Castle, DE");
-  await page.getByRole("textbox", { name: /modifications/i }).fill("Section 3 is deleted.\nSection 5 is amended.");
-  for (const [title, p] of [
-    ["Party 1", { company: "Acme Inc", name: "Jane Doe", title: "CEO", address: "jane@acme.test" }],
-    ["Party 2", { company: "Globex LLC", name: "John Roe", title: "CTO", address: "1 Main St, Springfield" }],
-  ] as const) {
-    const group = partyGroup(page, title);
-    await group.getByRole("textbox", { name: "Company" }).fill(p.company);
-    await group.getByRole("textbox", { name: "Print name" }).fill(p.name);
-    await group.getByRole("textbox", { name: "Title" }).fill(p.title);
-    await group.getByRole("textbox", { name: "Notice address" }).fill(p.address);
-  }
+interface Turn {
+  reply: string;
+  updates?: Partial<NdaUpdates>;
+}
+
+/**
+ * Answers POST /api/nda/chat with the given turns, one per message, instead of
+ * calling the LLM. Returns the request bodies the page sent.
+ */
+async function mockAssistant(page: Page, turns: Turn[]) {
+  const requests: { messages: { role: string; content: string }[]; values: Record<string, unknown>; today: string }[] = [];
+  await page.route("**/api/nda/chat", async (route) => {
+    requests.push(route.request().postDataJSON());
+    const turn = turns.shift();
+    if (!turn) return route.fulfill({ status: 502, json: { detail: "No more mocked turns." } });
+    await route.fulfill({ json: ndaTurn(turn.updates, turn.reply) });
+  });
+  return requests;
+}
+
+/** Sends a message and waits for the assistant's reply. */
+async function say(page: Page, text: string, expectedReply: string) {
+  await messageBox(page).fill(text);
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(chatLog(page)).toContainText(expectedReply);
+}
+
+const party = (company: string, name: string, title: string, noticeAddress: string) => ({ company, name, title, noticeAddress });
+
+/** A conversation that fills in every field. */
+const FULL_CONVERSATION: (Turn & { say: string })[] = [
+  {
+    say: "Acme Inc and Globex LLC, exploring a joint go-to-market partnership.",
+    reply: "Who signs for each company, and where should notices go?",
+    updates: {
+      purpose: "Exploring a joint go-to-market partnership.",
+      party1: party("Acme Inc", "", "", ""),
+      party2: party("Globex LLC", "", "", ""),
+    },
+  },
+  {
+    say: "Jane Doe, CEO, jane@acme.test for Acme; John Roe, CTO, 1 Main St, Springfield for Globex.",
+    reply: "Thanks. What terms and which state's law?",
+    updates: {
+      party1: party("Acme Inc", "Jane Doe", "CEO", "jane@acme.test"),
+      party2: party("Globex LLC", "John Roe", "CTO", "1 Main St, Springfield"),
+    },
+  },
+  {
+    say: "Effective January 15, 2027, 2 years, confidentiality forever, Delaware law, New Castle courts. Delete section 3 and amend section 5.",
+    reply: "All required fields are filled. Review the preview and click Download PDF.",
+    updates: {
+      effectiveDate: "2027-01-15",
+      mndaTerm: "expires",
+      mndaTermYears: 2,
+      confidentialityTerm: "perpetual",
+      governingLaw: "Delaware",
+      jurisdiction: "New Castle, DE",
+      modifications: "Section 3 is deleted.\nSection 5 is amended.",
+    },
+  },
+];
+
+async function chatThroughEverything(page: Page) {
+  const requests = await mockAssistant(page, FULL_CONVERSATION.map(({ reply, updates }) => ({ reply, updates })));
+  await page.goto("/nda/");
+  for (const turn of FULL_CONVERSATION) await say(page, turn.say, turn.reply);
+  return requests;
+}
+
+async function download(page: Page) {
+  const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download PDF" }).click()]);
+  return file;
 }
 
 test.describe("Mutual NDA creator", () => {
   test.beforeEach(({ page }) => signInAs(page));
 
-  test("loads with defaults and no console errors", async ({ page }) => {
+  test("opens with the assistant's greeting, today's date and no console errors", async ({ page }) => {
     const errors = trackErrors(page);
     await page.goto("/nda/");
 
     await expect(page).toHaveTitle("Mutual NDA Creator | Prelegal");
     await expect(page.getByRole("heading", { name: "Mutual NDA Creator" })).toBeVisible();
-    const today = await page.evaluate(() => new Date().toLocaleDateString("en-CA")); // YYYY-MM-DD, local
-    await expect(page.getByLabel(/effective date/i)).toHaveValue(today);
+    await expect(chatLog(page)).toContainText("I'll help you draft a Mutual NDA");
+    const today = await page.evaluate(() =>
+      new Date().toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" }),
+    );
+    await expect(preview(page)).toContainText(`Effective Date ${today}`);
     await expect(preview(page).getByRole("heading", { name: "Mutual Non-Disclosure Agreement", level: 1 })).toBeVisible();
     await expect(page.getByRole("button", { name: "Download PDF" })).toBeEnabled();
     await expect(page.getByRole("banner")).toContainText(TEST_USER.name);
     expect(errors).toEqual([]);
   });
 
-  test("reflects every form field in the live preview", async ({ page }) => {
+  test("fills every field in the live preview from the conversation", async ({ page }) => {
     const errors = trackErrors(page);
-    await page.goto("/nda/");
-    await fillAll(page);
+    const requests = await chatThroughEverything(page);
 
     const doc = preview(page);
     await expect(doc).toContainText("Exploring a joint go-to-market partnership.");
@@ -60,21 +121,21 @@ test.describe("Mutual NDA creator", () => {
     }
     const checked = await doc.getByRole("checkbox").evaluateAll((boxes) => boxes.map((b) => (b as HTMLInputElement).checked));
     expect(checked).toEqual([true, false, false, true]);
+
+    // Each request carries the whole conversation and the values as they stood.
+    expect(requests.map((r) => r.messages.length)).toEqual([2, 4, 6]);
+    expect(requests[0].today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(requests[2].values).toMatchObject({ party1: { name: "Jane Doe" }, governingLaw: "" });
     expect(errors).toEqual([]);
   });
 
-  test("downloads a PDF containing the entered terms", async ({ page }) => {
+  test("downloads a PDF containing the agreed terms", async ({ page }) => {
     const errors = trackErrors(page);
-    await page.goto("/nda/");
-    await fillAll(page);
+    await chatThroughEverything(page);
 
-    const [download] = await Promise.all([
-      page.waitForEvent("download"),
-      page.getByRole("button", { name: "Download PDF" }).click(),
-    ]);
-    expect(download.suggestedFilename()).toBe("Mutual-NDA.pdf");
-
-    const bytes = await readFile((await download.path())!);
+    const file = await download(page);
+    expect(file.suggestedFilename()).toBe("Mutual-NDA.pdf");
+    const bytes = await readFile((await file.path())!);
     expect(bytes.subarray(0, 5).toString()).toBe("%PDF-");
     const text = await pdfText(bytes);
     for (const expected of [
@@ -97,116 +158,102 @@ test.describe("Mutual NDA creator", () => {
     expect(errors).toEqual([]);
   });
 
-  test("blocks downloading an incomplete agreement and points to the missing fields", async ({ page }) => {
+  test("blocks downloading an incomplete agreement and says what the assistant still needs", async ({ page }) => {
     const errors = trackErrors(page);
-    await page.goto("/nda/");
     let downloaded = false;
     page.on("download", () => (downloaded = true));
+    const requests = await mockAssistant(page, FULL_CONVERSATION.map(({ reply, updates }) => ({ reply, updates })));
+    await page.goto("/nda/");
 
     await page.getByRole("button", { name: "Download PDF" }).click();
 
-    await expect(page.getByRole("main").getByRole("alert")).toHaveText("Complete 8 required fields before downloading the PDF.");
-    await expect(page.getByRole("textbox", { name: /governing law/i })).toBeFocused();
-    await expect(page.getByRole("textbox", { name: /governing law/i })).toHaveAttribute("aria-invalid", "true");
-    await expect(page.getByText("Enter Party 2's notice address.")).toBeVisible();
+    await expect(alertInMain(page)).toHaveText(
+      "Complete 8 required fields before downloading the PDF. Tell the assistant the governing law, jurisdiction, " +
+        "Party 1 company, Party 1 signer's name, Party 1 notice address, Party 2 company, Party 2 signer's name, Party 2 notice address.",
+    );
+    await expect(messageBox(page)).toBeFocused();
 
-    await fillAll(page);
-    await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
+    for (const turn of FULL_CONVERSATION) await say(page, turn.say, turn.reply);
+    await expect(alertInMain(page)).toHaveCount(0);
+    expect(requests).toHaveLength(3);
     expect(downloaded).toBe(false);
     expect(errors).toEqual([]);
   });
 
+  test("explains when the assistant is not configured and keeps the message", async ({ page, request }) => {
+    // No mock: the e2e server runs without OPENROUTER_API_KEY.
+    const probe = await request.post("/api/nda/chat", {
+      data: { messages: [{ role: "user", content: "hi" }], values: {}, today: "2026-12-10" },
+    });
+    test.skip(probe.status() !== 503, "the running server has an API key");
+
+    await page.goto("/nda/");
+    await messageBox(page).fill("Acme and Globex");
+    await messageBox(page).press("Enter");
+
+    await expect(alertInMain(page)).toContainText("The AI assistant is not configured.");
+    await expect(messageBox(page)).toHaveValue("Acme and Globex");
+    await expect(page.getByRole("button", { name: "Download PDF" })).toBeEnabled();
+  });
+
   test("renders Polish, Cyrillic and Greek names in the downloaded PDF", async ({ page }) => {
     const errors = trackErrors(page);
-    await page.goto("/nda/");
-    await fillAll(page);
-    const p1 = partyGroup(page, "Party 1");
-    await p1.getByRole("textbox", { name: "Print name" }).fill("Łukasz Żółć");
-    await p1.getByRole("textbox", { name: "Company" }).fill("Spółka z o.o.");
-    await partyGroup(page, "Party 2").getByRole("textbox", { name: "Print name" }).fill("Иван Петров");
-    await page.getByRole("textbox", { name: /jurisdiction/i }).fill("Αθήνα");
+    await chatThroughEverything(page);
+    await mockAssistant(page, [
+      {
+        reply: "Updated.",
+        // null leaves the other party details as they are ("" would clear them).
+        updates: {
+          party1: { company: "Spółka z o.o.", name: "Łukasz Żółć", title: null, noticeAddress: null },
+          party2: { company: null, name: "Иван Петров", title: null, noticeAddress: null },
+          jurisdiction: "Αθήνα",
+        },
+      },
+    ]);
+    await say(page, "Change the names", "Updated.");
     await expect(page.getByRole("main").getByRole("status")).toHaveCount(0);
 
-    const [download] = await Promise.all([
-      page.waitForEvent("download"),
-      page.getByRole("button", { name: "Download PDF" }).click(),
-    ]);
-    const text = await pdfText(await readFile((await download.path())!));
+    const text = await pdfText(await readFile((await (await download(page)).path())!));
     for (const s of ["Łukasz Żółć", "Spółka z o.o.", "Иван Петров", "Jurisdiction: Αθήνα"]) expect(text).toContain(s);
     expect(errors).toEqual([]);
   });
 
   test("warns before downloading text the PDF font cannot draw", async ({ page }) => {
+    await mockAssistant(page, [{ reply: "Got it.", updates: { party2: party("株式会社テスト", "", "", "") } }]);
     await page.goto("/nda/");
-    await partyGroup(page, "Party 2").getByRole("textbox", { name: "Company" }).fill("株式会社テスト");
+    await say(page, "株式会社テスト", "Got it.");
     await expect(page.getByRole("main").getByRole("status")).toContainText("株 式 会 社 テ ス ト");
-  });
-
-  test("lets the effective date be cleared, and requires it again", async ({ page }) => {
-    await page.goto("/nda/");
-    await fillAll(page);
-    const date = page.getByLabel(/effective date/i);
-
-    await date.fill("");
-    await expect(date).toHaveValue("");
-    await expect(preview(page)).toContainText("[Today’s date]");
-
-    await page.getByRole("button", { name: "Download PDF" }).click();
-    await expect(page.getByRole("main").getByRole("alert")).toHaveText("Complete 1 required field before downloading the PDF.");
-    await expect(date).toBeFocused();
-  });
-
-  test("never prints 'Invalid Date' when a long year is typed", async ({ page, isMobile }) => {
-    test.skip(isMobile, "mobile browsers use a native date picker");
-    await page.goto("/nda/");
-    await fillAll(page);
-    const date = page.getByLabel(/effective date/i);
-
-    await date.click();
-    await page.keyboard.press("Home");
-    await date.pressSequentially("0505202612"); // month, day, then a 6-digit year
-
-    await expect(preview(page)).not.toContainText("Invalid Date");
-    const value = await date.inputValue();
-    if (value && !/^\d{4}-/.test(value)) {
-      await page.getByRole("button", { name: "Download PDF" }).click();
-      await expect(page.getByText("Enter a valid date between 1900 and 2199.")).toBeVisible();
-    }
   });
 
   test("shows hostile input as plain text", async ({ page }) => {
     const errors = trackErrors(page);
+    const payload = '<img src=x onerror="window.__xss=1"><script>window.__xss=1</script>[link](javascript:window.__xss=1)';
+    await mockAssistant(page, [
+      { reply: payload, updates: { purpose: payload, party1: party("Pipe | Co", "", "", "") } },
+    ]);
     await page.goto("/nda/");
     await page.evaluate(() => ((window as unknown as { __xss: number }).__xss = 0));
 
-    const payload = '<img src=x onerror="window.__xss=1"><script>window.__xss=1</script>[link](javascript:window.__xss=1)';
-    await page.getByRole("textbox", { name: /purpose/i }).fill(payload);
-    await partyGroup(page, "Party 1").getByRole("textbox", { name: "Company" }).fill("Pipe | Co");
+    await say(page, payload, "[link](javascript:window.__xss=1)");
 
     await expect(preview(page)).toContainText('<img src=x onerror="window.__xss=1">');
     await expect(preview(page).getByRole("cell", { name: "Pipe | Co", exact: true })).toBeVisible();
-    expect(await preview(page).locator("img, script, a[href^='javascript']").count()).toBe(0);
+    expect(await page.locator("main").locator("img, script, a[href^='javascript']").count()).toBe(0);
     expect(await page.evaluate(() => (window as unknown as { __xss: number }).__xss)).toBe(0);
     expect(errors).toEqual([]);
   });
 
-  test("can be filled in using only the keyboard", async ({ page, isMobile }) => {
+  test("can be used with only the keyboard", async ({ page, isMobile }) => {
     test.skip(isMobile, "keyboard navigation is a desktop concern");
+    await mockAssistant(page, [{ reply: "Which state's law?", updates: { party1: party("Acme Inc", "", "", "") } }]);
     await page.goto("/nda/");
 
-    // Shift+Tab back from the years select lands on the checked radio of the group.
-    await page.getByRole("combobox", { name: "MNDA term in years" }).focus();
-    await page.keyboard.press("Shift+Tab");
-    await expect(page.getByRole("radiogroup", { name: "MNDA term" }).getByRole("radio").first()).toBeFocused();
-    await page.keyboard.press("ArrowDown"); // select "Continues until terminated"
-    await expect(page.getByRole("radio", { name: /continues until terminated/i })).toBeChecked();
-    await expect(page.getByRole("combobox", { name: "MNDA term in years" })).toBeDisabled();
-
-    await page.getByRole("textbox", { name: /governing law/i }).focus();
-    await page.keyboard.type("Delaware");
-    await page.keyboard.press("Tab");
-    await expect(page.getByRole("textbox", { name: /jurisdiction/i })).toBeFocused();
-    await expect(preview(page)).toContainText("Governing Law: Delaware");
+    await messageBox(page).focus();
+    await page.keyboard.type("Acme Inc");
+    await page.keyboard.press("Enter");
+    await expect(chatLog(page)).toContainText("Which state's law?");
+    await expect(preview(page).getByRole("cell", { name: "Acme Inc", exact: true })).toBeVisible();
+    await expect(messageBox(page)).toBeFocused();
 
     // The scrollable preview pane can be reached and scrolled with the keyboard.
     const pane = page.getByRole("region", { name: "Agreement preview" });
@@ -222,5 +269,6 @@ test.describe("Mutual NDA creator", () => {
     expect(overflow).toBeLessThanOrEqual(0);
     await page.getByRole("button", { name: "Download PDF" }).scrollIntoViewIfNeeded();
     await expect(page.getByRole("button", { name: "Download PDF" })).toBeVisible();
+    await expect(messageBox(page)).toBeVisible();
   });
 });

@@ -1,10 +1,30 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
-import { defaultNdaValues, fillCoverPage, unsupportedPdfCharacters, validateNda, type NdaValues } from "@/lib/nda";
-import { ErrorAlert, focusFirstInvalid, submitButtonClass } from "./FormField";
-import { NdaForm } from "./NdaForm";
+import { useRef, useState, useSyncExternalStore } from "react";
+import type { ChatMessage } from "@/lib/chat";
+import { defaultNdaValues, fillCoverPage, unsupportedPdfCharacters, validateNda, type NdaField, type NdaValues } from "@/lib/nda";
+import { applyNdaUpdates, NDA_GREETING, requestNdaTurn } from "@/lib/ndaChat";
+import { ChatPanel } from "./ChatPanel";
+import { ErrorAlert, submitButtonClass } from "./FormField";
 import { NdaPreview } from "./NdaPreview";
+
+const FIELD_LABELS = {
+  purpose: "purpose",
+  effectiveDate: "effective date",
+  governingLaw: "governing law",
+  jurisdiction: "jurisdiction",
+  company: "company",
+  name: "signer's name",
+  title: "title",
+  noticeAddress: "notice address",
+} as const;
+
+/** How the download warning names a required field, e.g. "Party 2 notice address". */
+function fieldLabel(field: NdaField): string {
+  const [first, partyField] = field.split(".") as [string, keyof typeof FIELD_LABELS | undefined];
+  if (!partyField) return FIELD_LABELS[first as keyof typeof FIELD_LABELS];
+  return `Party ${first.slice(-1)} ${FIELD_LABELS[partyField]}`;
+}
 
 const todayIso = () => {
   const now = new Date();
@@ -38,30 +58,32 @@ interface NdaCreatorProps {
 export function NdaCreator({ coverPageTemplate, standardTerms }: NdaCreatorProps) {
   const today = useToday();
   const [values, setValues] = useState<NdaValues>(defaultNdaValues);
-  // The effective date follows today until the user edits it (clearing it included).
-  const [dateEdited, setDateEdited] = useState(false);
+  const chatInput = useRef<HTMLTextAreaElement>(null);
   // Errors are shown only once the user has tried to download.
   const [showErrors, setShowErrors] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const effectiveValues = dateEdited ? values : { ...values, effectiveDate: today };
+  // The effective date follows today until the assistant sets one (it never clears it again).
+  const effectiveValues = { ...values, effectiveDate: values.effectiveDate || today };
   const coverPage = fillCoverPage(coverPageTemplate, effectiveValues);
   const errors = validateNda(effectiveValues);
   const errorCount = Object.keys(errors).length;
   const unsupported = unsupportedPdfCharacters(effectiveValues);
 
-  function handleChange(patch: Partial<NdaValues>) {
-    if ("effectiveDate" in patch) setDateEdited(true);
-    setValues((current) => ({ ...current, ...patch }));
+  /** Sends the conversation and the agreement as it stands; applies the fields the assistant filled in. */
+  async function respond(history: ChatMessage[]): Promise<string> {
+    const { reply, updates } = await requestNdaTurn(history, effectiveValues, today);
+    setValues((current) => applyNdaUpdates(current, updates));
+    return reply;
   }
 
   async function downloadPdf() {
     setError(null);
     if (errorCount > 0) {
       setShowErrors(true);
-      // Read from the DOM so focus follows the visual order and the latest render.
-      focusFirstInvalid(() => document.querySelector("form"));
+      // The missing details are given to the assistant, so send the user back to the chat.
+      chatInput.current?.focus();
       return;
     }
     setDownloading(true);
@@ -91,8 +113,11 @@ export function NdaCreator({ coverPageTemplate, standardTerms }: NdaCreatorProps
     <div className="grid flex-1 gap-6 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
       {/* On large screens both columns fit the viewport (leaving room for the app header, page title and
           main padding) and scroll on their own; the preview card takes whatever height the banners leave. */}
-      <aside className="lg:max-h-[calc(100dvh-var(--header-h)-var(--page-title-h)-3rem)] lg:overflow-y-auto lg:pr-2">
-        <NdaForm values={effectiveValues} onChange={handleChange} errors={showErrors ? errors : undefined} />
+      <aside className="flex flex-col gap-3 lg:h-[calc(100dvh-var(--header-h)-var(--page-title-h)-3rem)]">
+        {/* Same height as the Preview row, whose button sets it, so the two headings line up. */}
+        <h2 className="flex min-h-9 items-center text-sm font-semibold uppercase tracking-wide text-navy">Assistant</h2>
+        {/* Sending waits for hydration: the assistant needs today's date from the browser. */}
+        <ChatPanel greeting={NDA_GREETING} respond={respond} ready={today !== ""} inputRef={chatInput} />
       </aside>
 
       <section className="flex min-h-0 flex-col gap-3 lg:max-h-[calc(100dvh-var(--header-h)-var(--page-title-h)-3rem)]">
@@ -110,6 +135,8 @@ export function NdaCreator({ coverPageTemplate, standardTerms }: NdaCreatorProps
         {showErrors && errorCount > 0 && (
           <ErrorAlert>
             Complete {errorCount === 1 ? "1 required field" : `${errorCount} required fields`} before downloading the PDF.
+            {" "}Tell the assistant the{" "}
+            {(Object.keys(errors) as NdaField[]).map(fieldLabel).join(", ")}.
           </ErrorAlert>
         )}
         {error && <ErrorAlert>{error}</ErrorAlert>}

@@ -19,3 +19,19 @@ def test_environment_overrides(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) 
     settings = get_settings()
     assert settings.db_path == tmp_path / "x.db"
     assert settings.static_dir == tmp_path / "static"
+
+
+def test_reads_the_openrouter_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENROUTER_API_KEY", " sk-or-test \n")
+    settings = get_settings()
+    assert settings.openrouter_api_key == "sk-or-test"
+    assert "sk-or-test" not in repr(settings)
+
+
+@pytest.mark.parametrize("value", [None, "", "   "])
+def test_a_missing_or_blank_key_is_none(monkeypatch: pytest.MonkeyPatch, value: str | None) -> None:
+    if value is None:
+        monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    else:
+        monkeypatch.setenv("OPENROUTER_API_KEY", value)
+    assert get_settings().openrouter_api_key is None
