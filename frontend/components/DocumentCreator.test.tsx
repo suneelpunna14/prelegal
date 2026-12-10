@@ -7,6 +7,7 @@ import type { DocumentTemplate } from "@/lib/documents";
 import type { NdaUpdates } from "@/lib/ndaChat";
 import { loadDocumentTemplates } from "@/lib/templates";
 import { fieldsTurn, ndaTurn, selectionTurn } from "@/test/turns";
+import { restoreDraft } from "@/lib/drafts";
 import { DocumentCreator } from "./DocumentCreator";
 
 // The real PDF renderer is covered by DocumentPdf.test.tsx; here we only check how the
@@ -24,6 +25,9 @@ const CSA = "cloud-service-agreement";
 
 let templates: DocumentTemplate[];
 let fetchMock: ReturnType<typeof vi.fn<(url: string, init: RequestInit) => Promise<Response>>>;
+/** The chat's queued answers; saves (/api/documents) are answered separately. */
+let chatResponses: Response[];
+const SAVED_ID = 7;
 
 beforeAll(async () => {
   templates = await loadDocumentTemplates();
@@ -37,7 +41,13 @@ beforeEach(() => {
   registerPdfFonts.mockClear();
   URL.createObjectURL = vi.fn(() => "blob:doc");
   URL.revokeObjectURL = vi.fn();
-  fetchMock = vi.fn();
+  chatResponses = [];
+  fetchMock = vi.fn(async (url: string) => {
+    if (url.startsWith("/api/documents")) return new Response(JSON.stringify({ id: SAVED_ID }), { status: 200 });
+    const response = chatResponses.shift();
+    if (!response) throw new Error("No queued assistant answer");
+    return response;
+  });
   vi.stubGlobal("fetch", fetchMock);
 });
 
@@ -55,11 +65,14 @@ function renderCreator() {
 type User = ReturnType<typeof userEvent.setup>;
 const messageBox = () => screen.getByRole("textbox", { name: "Message" });
 const downloadButton = () => screen.getByRole("button", { name: "Download PDF" });
-const requestBody = (i = -1) => JSON.parse(fetchMock.mock.calls.at(i)![1].body as string);
+const callsTo = (url: string) => fetchMock.mock.calls.filter(([calledUrl]) => calledUrl === url);
+const requestBody = (i = -1) => JSON.parse(callsTo("/api/chat").at(i)![1].body as string);
+const saves = () => fetchMock.mock.calls.filter(([url]) => url.startsWith("/api/documents"));
+const saveBody = (i = -1) => JSON.parse(saves().at(i)![1].body as string);
 
 /** Queues the assistant's next answer. */
 function assistantReplies(turn: ChatTurn) {
-  fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(turn), { status: 200 }));
+  chatResponses.push(new Response(JSON.stringify(turn), { status: 200 }));
 }
 
 /** Types a message, sends it and waits for the assistant's reply to appear. */
@@ -213,7 +226,7 @@ describe("DocumentCreator: choosing the document", () => {
     const { preview } = renderCreator();
     await chooseNda(user);
     const before = preview().textContent;
-    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ detail: "The AI assistant is not configured." }), { status: 503 }));
+    chatResponses.push(new Response(JSON.stringify({ detail: "The AI assistant is not configured." }), { status: 503 }));
 
     await user.type(messageBox(), "Acme and Globex{Enter}");
 
@@ -467,5 +480,92 @@ describe("DocumentCreator: download", () => {
     await user.click(downloadButton());
 
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  });
+});
+
+describe("DocumentCreator: saving to My documents", () => {
+  it("says the documents are drafts subject to legal review", () => {
+    renderCreator();
+    expect(screen.getByRole("note")).toHaveTextContent("drafts and are subject to legal review");
+  });
+
+  it("saves nothing until the assistant has chosen a document", async () => {
+    const user = userEvent.setup();
+    renderCreator();
+    assistantReplies(selectionTurn("What is the agreement for?"));
+    await say(user, "I need an agreement");
+    expect(saves()).toHaveLength(0);
+  });
+
+  it("creates the document after the first reply that chooses one, then updates the same record", async () => {
+    const user = userEvent.setup();
+    const onCreated = vi.fn();
+    render(<DocumentCreator templates={templates} onCreated={onCreated} />);
+
+    await chooseNda(user, { party1: party("Acme Inc", "", ""), party2: party("Globex LLC", "", "") });
+    await waitFor(() => expect(screen.getByText("Saved to My documents")).toBeInTheDocument());
+    const [url, init] = saves()[0];
+    expect([url, init.method]).toEqual(["/api/documents", "POST"]);
+    expect(saveBody()).toMatchObject({
+      documentType: "mutual-nda",
+      title: "Mutual Non-Disclosure Agreement: Acme Inc & Globex LLC",
+      complete: false,
+      // Saved with today's date filled in, as the preview shows it.
+      values: { effectiveDate: "2026-12-08", party1: { company: "Acme Inc" } },
+    });
+    expect(saveBody().messages.map((m: { role: string }) => m.role)).toEqual(["assistant", "user", "assistant"]);
+    expect(onCreated).toHaveBeenCalledWith(SAVED_ID);
+
+    assistantReplies(ndaTurn(allNdaRequired, "All set."));
+    await say(user, "Here are the rest of the details");
+    await waitFor(() => expect(saves()).toHaveLength(2));
+    expect([saves()[1][0], saves()[1][1].method]).toEqual([`/api/documents/${SAVED_ID}`, "PUT"]);
+    expect(saveBody()).toMatchObject({ complete: true });
+    expect(saveBody().messages).toHaveLength(5);
+    expect(onCreated).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps chatting when a save fails and says it will try again", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const chat = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url, init) =>
+      url.startsWith("/api/documents") ? new Response(JSON.stringify({ detail: "Server error" }), { status: 500 }) : chat(url, init),
+    );
+    renderCreator();
+
+    await chooseNda(user);
+    expect(await screen.findByText("Couldn’t save. We’ll try again after the next reply.")).toBeInTheDocument();
+    expect(screen.getByRole("log")).toHaveTextContent("Which two companies?");
+    expect(messageBox()).toBeEnabled();
+  });
+
+  it("continues a saved draft: its conversation and agreement, saving to the same record", async () => {
+    const user = userEvent.setup();
+    const onCreated = vi.fn();
+    const nda = templates.find((t) => t.definition.id === "mutual-nda")!;
+    const saved = {
+      id: 42,
+      draft: restoreDraft(nda, { party1: { company: "Acme Inc" }, governingLaw: "Delaware" }),
+      messages: [
+        { role: "assistant" as const, content: "Hi! What do you need?" },
+        { role: "user" as const, content: "An NDA with Globex" },
+        { role: "assistant" as const, content: "Who signs for Acme?" },
+      ],
+    };
+    render(<DocumentCreator templates={templates} initial={saved} onCreated={onCreated} />);
+
+    expect(screen.getByRole("log")).toHaveTextContent("Who signs for Acme?");
+    expect(screen.getByRole("log")).not.toHaveTextContent("I'll help you draft a legal agreement");
+    expect(screen.getByRole("heading", { name: "Preview: Mutual Non-Disclosure Agreement" })).toBeInTheDocument();
+    expect(document.querySelector("article.legal-document")).toHaveTextContent("Governing Law: Delaware");
+
+    assistantReplies(ndaTurn({ party1: party("Acme Inc", "Jane Doe", "") }, "Thanks."));
+    await say(user, "Jane Doe");
+    expect(requestBody()).toMatchObject({ documentType: "mutual-nda", values: { governingLaw: "Delaware" } });
+    expect(requestBody().messages).toHaveLength(4);
+    await waitFor(() => expect(saves()).toHaveLength(1));
+    expect([saves()[0][0], saves()[0][1].method]).toEqual(["/api/documents/42", "PUT"]);
+    expect(onCreated).not.toHaveBeenCalled();
   });
 });

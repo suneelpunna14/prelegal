@@ -3,42 +3,11 @@ import { expect, test, type Page } from "@playwright/test";
 import type { ChatTurn } from "../lib/documentChat";
 import { fieldsTurn, ndaTurn, selectionTurn } from "../test/turns";
 import { pdfText } from "../test/pdfText";
-import { signInAs, TEST_USER, trackErrors } from "./helpers";
+import { chatLog, DEV, messageBox, mockAssistant, say, signInAs, TEST_USER, trackErrors } from "./helpers";
 
 const preview = (page: Page) => page.locator("article.legal-document");
-const chatLog = (page: Page) => page.getByRole("log", { name: "Conversation with the assistant" });
-const messageBox = (page: Page) => page.getByRole("textbox", { name: "Message" });
 const downloadButton = (page: Page) => page.getByRole("button", { name: "Download PDF" });
 const alertInMain = (page: Page) => page.getByRole("main").getByRole("alert");
-
-interface SentRequest {
-  messages: { role: string; content: string }[];
-  documentType: string | null;
-  values: Record<string, unknown>;
-  today: string;
-}
-
-/**
- * Answers POST /api/chat with the given turns, one per message, instead of
- * calling the LLM. Returns the request bodies the page sent.
- */
-async function mockAssistant(page: Page, turns: ChatTurn[]) {
-  const requests: SentRequest[] = [];
-  await page.route("**/api/chat", async (route) => {
-    requests.push(route.request().postDataJSON());
-    const turn = turns.shift();
-    if (!turn) return route.fulfill({ status: 502, json: { detail: "No more mocked turns." } });
-    await route.fulfill({ json: turn });
-  });
-  return requests;
-}
-
-/** Sends a message and waits for the assistant's reply. */
-async function say(page: Page, text: string, expectedReply: string) {
-  await messageBox(page).fill(text);
-  await page.getByRole("button", { name: "Send" }).click();
-  await expect(chatLog(page)).toContainText(expectedReply);
-}
 
 async function download(page: Page) {
   const [file] = await Promise.all([page.waitForEvent("download"), downloadButton(page).click()]);
@@ -116,7 +85,9 @@ const CSA_TURN = fieldsTurn(
 );
 
 test.describe("Document creator", () => {
-  test.beforeEach(({ page }) => signInAs(page));
+  test.beforeEach(async ({ page }) => {
+    await signInAs(page);
+  });
 
   test("opens with the assistant's greeting and the documents it can draft, with no console errors", async ({ page }) => {
     const errors = trackErrors(page);
@@ -259,9 +230,10 @@ test.describe("Document creator", () => {
     expect(errors).toEqual([]);
   });
 
-  test("explains when the assistant is not configured and keeps the message", async ({ page, request }) => {
-    // No mock: the e2e server runs without OPENROUTER_API_KEY.
-    const probe = await request.post("/api/chat", {
+  test("explains when the assistant is not configured and keeps the message", async ({ page }) => {
+    test.skip(DEV, "the dev server has no backend");
+    // No mock: the e2e server runs without OPENROUTER_API_KEY. page.request is signed in (beforeEach).
+    const probe = await page.request.post("/api/chat", {
       data: { messages: [{ role: "user", content: "hi" }], today: "2026-12-10" },
     });
     test.skip(probe.status() !== 503, "the running server has an API key");

@@ -1,5 +1,6 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
-import { DocumentCreator } from "@/components/DocumentCreator";
+import { DraftWorkspace } from "@/components/DraftWorkspace";
 import { loadDocumentTemplates } from "@/lib/templates";
 
 export const metadata: Metadata = {
@@ -14,9 +15,14 @@ export default async function DraftPage() {
     <>
       <div className="mb-4 lg:mb-0 lg:h-(--page-title-h)">
         <h1 className="text-xl font-semibold text-navy">Draft an Agreement</h1>
-        <p className="text-sm text-muted">Tell the assistant what you need. It fills in the agreement as you chat; review it and download it as a PDF.</p>
+        <p className="text-sm text-muted">
+          Tell the assistant what you need. It fills in the agreement as you chat and saves it to My documents.
+        </p>
       </div>
-      <DocumentCreator templates={templates} />
+      {/* The saved document's id is read from the address, which only the browser knows. */}
+      <Suspense>
+        <DraftWorkspace templates={templates} />
+      </Suspense>
     </>
   );
 }

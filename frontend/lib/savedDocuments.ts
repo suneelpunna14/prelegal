@@ -121,6 +121,11 @@ export function useDocumentSaver(savedId: number | null, onCreated?: (id: number
   useEffect(() => {
     onCreatedRef.current = onCreated;
   }, [onCreated]);
-  const [saver] = useState(() => new DocumentSaver(savedId, API, setStatus, (id) => onCreatedRef.current?.(id)));
-  return { save: (payload: SavePayload) => saver.save(payload), status };
+  const saverRef = useRef<DocumentSaver | null>(null);
+  function save(payload: SavePayload): Promise<void> {
+    // Created on the first save (an event, not a render), then kept: it holds the record's id.
+    saverRef.current ??= new DocumentSaver(savedId, API, setStatus, (id) => onCreatedRef.current?.(id));
+    return saverRef.current.save(payload);
+  }
+  return { save, status };
 }

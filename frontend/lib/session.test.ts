@@ -1,134 +1,172 @@
 // @vitest-environment jsdom
-import { act, renderHook } from "@testing-library/react";
-import { createElement } from "react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { renderToString } from "react-dom/server";
+import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  SESSION_KEY,
-  clearSession,
-  getSession,
-  parseSession,
-  saveSession,
+  authedRequest,
+  expireSession,
+  resetSessionForTests,
+  signIn,
+  signOut,
+  signUp,
   useSession,
-  validateLogin,
+  validateSignIn,
+  validateSignUp,
 } from "./session";
 
-beforeEach(() => localStorage.clear());
-afterEach(() => vi.restoreAllMocks());
+const JANE = { name: "Jane Doe", email: "jane@example.com" };
+const json = (status: number, body?: unknown) =>
+  Promise.resolve(new Response(body === undefined ? null : JSON.stringify(body), { status }));
 
-describe("validateLogin", () => {
-  it("accepts a name and a valid email", () => {
-    expect(validateLogin({ name: "Jane Doe", email: "jane@example.com" })).toEqual({});
-  });
+let fetchMock: ReturnType<typeof vi.fn<(url: string, init?: RequestInit) => Promise<Response>>>;
 
-  it("requires both fields, ignoring surrounding whitespace", () => {
-    expect(validateLogin({ name: "  ", email: "\t" })).toEqual({
-      name: "Enter your name.",
+beforeEach(() => {
+  resetSessionForTests();
+  fetchMock = vi.fn();
+  vi.stubGlobal("fetch", fetchMock);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+const callsTo = (url: string) => fetchMock.mock.calls.filter(([u]) => u === url);
+
+describe("validation", () => {
+  it("checks the sign-in details", () => {
+    expect(validateSignIn({ email: "", password: "" })).toEqual({
       email: "Enter your email address.",
+      password: "Enter your password.",
     });
+    expect(validateSignIn({ email: "jane@", password: "x" })).toEqual({ email: expect.stringMatching(/valid email/) });
+    expect(validateSignIn({ email: " jane@example.com ", password: "x" })).toEqual({});
   });
 
-  it.each(["jane", "jane@", "jane@example", "@example.com", "jane doe@example.com"])("rejects %s", (email) => {
-    expect(validateLogin({ name: "Jane", email }).email).toMatch(/valid email/);
-  });
-
-  it("allows whitespace around a valid email", () => {
-    expect(validateLogin({ name: "Jane", email: "  jane@example.com " })).toEqual({});
-  });
-});
-
-describe("parseSession", () => {
-  const valid = { name: "Jane", email: "jane@example.com" };
-
-  it("returns a valid session without extra fields", () => {
-    expect(parseSession(JSON.stringify({ ...valid, extra: 1 }))).toEqual(valid);
-  });
-
-  it.each([
-    ["nothing stored", null],
-    ["an empty string", ""],
-    ["invalid JSON", "{nope"],
-    ["a non-object", "42"],
-    ["JSON null", "null"],
-    ["a missing email", JSON.stringify({ name: "Jane" })],
-    ["a wrong type", JSON.stringify({ ...valid, name: 7 })],
-    ["a blank name", JSON.stringify({ ...valid, name: "  " })],
-  ])("treats %s as signed out", (_label, raw) => {
-    expect(parseSession(raw)).toBeNull();
-  });
-});
-
-describe("saveSession / getSession / clearSession", () => {
-  it("stores a trimmed session and reads it back", () => {
-    expect(saveSession({ name: "  Jane Doe ", email: " jane@example.com " })).toBe(true);
-    const session = getSession();
-    expect(session).toEqual({ name: "Jane Doe", email: "jane@example.com" });
-    expect(JSON.parse(localStorage.getItem(SESSION_KEY)!)).toEqual(session);
-  });
-
-  it("clears the session", () => {
-    saveSession({ name: "Jane", email: "jane@example.com" });
-    clearSession();
-    expect(getSession()).toBeNull();
-  });
-
-  it("reports failure when the browser refuses to store", () => {
-    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-      throw new DOMException("blocked", "SecurityError");
+  it("checks the sign-up details, including the password length", () => {
+    expect(validateSignUp({ name: " ", email: "jane@example.com", password: "1234567" })).toEqual({
+      name: "Enter your name.",
+      password: "Use at least 8 characters.",
     });
-    expect(saveSession({ name: "Jane", email: "jane@example.com" })).toBe(false);
-  });
-
-  it("treats unreadable storage as signed out", () => {
-    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
-      throw new DOMException("blocked", "SecurityError");
-    });
-    expect(getSession()).toBeNull();
+    expect(validateSignUp({ name: "Jane", email: "jane@example.com", password: "12345678" })).toEqual({});
   });
 });
 
 describe("useSession", () => {
-  it("is signed out when nothing is stored", () => {
+  it("is loading until the backend answers, then signed in", async () => {
+    let answer!: (r: Response) => void;
+    fetchMock.mockReturnValue(new Promise((resolve) => (answer = resolve)));
     const { result } = renderHook(() => useSession());
-    expect(result.current).toEqual({ status: "signedOut", session: null });
+    expect(result.current).toEqual({ status: "loading", session: null });
+    expect(fetchMock).toHaveBeenCalledWith("/api/auth/me", expect.objectContaining({ method: "GET", credentials: "same-origin" }));
+
+    await act(async () => answer(new Response(JSON.stringify({ user: JANE }), { status: 200 })));
+    expect(result.current).toEqual({ status: "signedIn", session: JANE });
   });
 
-  it("follows sign-in and sign-out in this tab", () => {
+  it("is signed out when the backend knows no session, or cannot be reached", async () => {
+    fetchMock.mockReturnValueOnce(json(200, { user: null }));
+    const first = renderHook(() => useSession());
+    await waitFor(() => expect(first.result.current.status).toBe("signedOut"));
+    first.unmount();
+
+    resetSessionForTests();
+    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    const second = renderHook(() => useSession());
+    await waitFor(() => expect(second.result.current.status).toBe("signedOut"));
+  });
+
+  it("asks once for any number of components", async () => {
+    fetchMock.mockReturnValue(json(200, { user: JANE }));
+    const a = renderHook(() => useSession());
+    renderHook(() => useSession());
+    await waitFor(() => expect(a.result.current.status).toBe("signedIn"));
+    expect(callsTo("/api/auth/me")).toHaveLength(1);
+  });
+
+  it("checks again when the tab becomes visible, noticing a sign-out elsewhere", async () => {
+    fetchMock.mockReturnValueOnce(json(200, { user: JANE })).mockReturnValueOnce(json(200, { user: null }));
     const { result } = renderHook(() => useSession());
-    act(() => {
-      saveSession({ name: "Jane", email: "jane@example.com" });
+    await waitFor(() => expect(result.current.status).toBe("signedIn"));
+
+    await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+    await waitFor(() => expect(result.current.status).toBe("signedOut"));
+  });
+
+  it("prerenders as loading without asking the backend", () => {
+    function Probe() {
+      return createElement("p", null, useSession().status);
+    }
+    expect(renderToString(createElement(Probe))).toContain("loading");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("actions", () => {
+  async function signedOutHook() {
+    fetchMock.mockReturnValueOnce(json(200, { user: null }));
+    const hook = renderHook(() => useSession());
+    await waitFor(() => expect(hook.result.current.status).toBe("signedOut"));
+    return hook;
+  }
+
+  it("signs in with trimmed details", async () => {
+    const { result } = await signedOutHook();
+    fetchMock.mockReturnValueOnce(json(200, { user: JANE }));
+    await act(() => signIn({ email: " jane@example.com ", password: " secret pass " }));
+
+    const [, init] = callsTo("/api/auth/signin")[0];
+    expect(JSON.parse(init!.body as string)).toEqual({ email: "jane@example.com", password: " secret pass " });
+    expect(result.current).toEqual({ status: "signedIn", session: JANE });
+  });
+
+  it("passes on the server's message when signing in fails", async () => {
+    const { result } = await signedOutHook();
+    fetchMock.mockReturnValueOnce(json(401, { detail: "Incorrect email or password." }));
+    await expect(signIn({ email: "jane@example.com", password: "wrong" })).rejects.toMatchObject({
+      status: 401,
+      message: "Incorrect email or password.",
     });
-    expect(result.current.status).toBe("signedIn");
-    expect(result.current.session?.name).toBe("Jane");
-    act(() => clearSession());
     expect(result.current.status).toBe("signedOut");
   });
 
-  it("follows changes made in another tab", () => {
-    const { result } = renderHook(() => useSession());
-    act(() => {
-      localStorage.setItem(
-        SESSION_KEY,
-        JSON.stringify({ name: "Ann", email: "ann@example.com" }),
-      );
-      window.dispatchEvent(new StorageEvent("storage", { key: SESSION_KEY }));
+  it("signs up and is then signed in", async () => {
+    const { result } = await signedOutHook();
+    fetchMock.mockReturnValueOnce(json(201, { user: JANE }));
+    await act(() => signUp({ name: " Jane Doe ", email: "jane@example.com", password: "long enough" }));
+    expect(JSON.parse(callsTo("/api/auth/signup")[0][1]!.body as string)).toEqual({
+      name: "Jane Doe",
+      email: "jane@example.com",
+      password: "long enough",
     });
-    expect(result.current.session?.name).toBe("Ann");
+    expect(result.current.status).toBe("signedIn");
   });
 
-  it("returns the same object while nothing changes", () => {
-    saveSession({ name: "Jane", email: "jane@example.com" });
-    const { result, rerender } = renderHook(() => useSession());
-    const first = result.current;
-    rerender();
-    expect(result.current).toBe(first);
+  it("signs out, even if the server cannot be reached", async () => {
+    fetchMock.mockReturnValueOnce(json(200, { user: JANE }));
+    const { result } = renderHook(() => useSession());
+    await waitFor(() => expect(result.current.status).toBe("signedIn"));
+
+    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await act(() => signOut());
+    expect(callsTo("/api/auth/signout")).toHaveLength(1);
+    expect(result.current.status).toBe("signedOut");
   });
 
-  it("is loading while prerendering, even if a session is stored", () => {
-    saveSession({ name: "Jane", email: "jane@example.com" });
-    function Probe() {
-      return createElement("span", null, useSession().status);
-    }
-    expect(renderToString(createElement(Probe))).toContain("loading");
+  it("signs the user out here when an API call says the session has ended", async () => {
+    fetchMock.mockReturnValueOnce(json(200, { user: JANE }));
+    const { result } = renderHook(() => useSession());
+    await waitFor(() => expect(result.current.status).toBe("signedIn"));
+
+    fetchMock.mockReturnValueOnce(json(500, { detail: "Server error" }));
+    await expect(authedRequest("/api/documents")).rejects.toMatchObject({ status: 500 });
+    expect(result.current.status).toBe("signedIn");
+
+    fetchMock.mockReturnValueOnce(json(401, { detail: "Sign in to continue." }));
+    await act(() => expect(authedRequest("/api/documents")).rejects.toMatchObject({ status: 401 }));
+    expect(result.current.status).toBe("signedOut");
+
+    act(() => expireSession());
+    expect(result.current.status).toBe("signedOut");
   });
 });

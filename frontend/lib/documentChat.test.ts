@@ -2,6 +2,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { fieldsTurn, ndaTurn, selectionTurn } from "@/test/turns";
 import { ChatRequestError, MAX_HISTORY, requestTurn } from "./documentChat";
 import { defaultNdaValues } from "./nda";
+import { expireSession } from "./session";
+
+vi.mock("./session", () => ({ expireSession: vi.fn() }));
 
 describe("requestTurn", () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -58,6 +61,12 @@ describe("requestTurn", () => {
   it("uses a generic message for errors without a text detail", async () => {
     stubFetch(() => json(422, { detail: [{ msg: "bad" }] }));
     await expect(requestTurn(messages, null, {}, "2026-12-10")).rejects.toThrow("The assistant could not respond.");
+  });
+
+  it("signs the user out when the session has ended", async () => {
+    stubFetch(() => json(401, { detail: "Sign in to continue." }));
+    await expect(requestTurn(messages, null, {}, "2026-12-10")).rejects.toThrow("Sign in to continue.");
+    expect(expireSession).toHaveBeenCalled();
   });
 
   it("explains a network failure", async () => {
