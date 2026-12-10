@@ -43,9 +43,16 @@ export function Field({ label, hint, error, controlId, required, children }: Fie
   );
 }
 
+/** Keyboard focus outline on light backgrounds, and on the navy header and panels. */
+export const focusRingClass = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
+export const focusRingOnDarkClass = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
+
 /** Purple submit-style button (the project's color for submit actions). */
-export const submitButtonClass =
-  "rounded-md bg-secondary px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-secondary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-wait disabled:opacity-60";
+export const submitButtonClass = `rounded-md bg-secondary px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-secondary-hover ${focusRingClass} disabled:cursor-wait disabled:opacity-60`;
+
+/** Yellow call to action, for navy backgrounds only (accent is never text or a button on white). */
+export const accentButtonClass =
+  "rounded-md bg-accent px-4 py-2 text-sm font-semibold text-navy hover:bg-accent/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white";
 
 /** A form-level error message, announced to screen readers. */
 export function ErrorAlert({ children }: { children: ReactNode }) {
@@ -69,4 +76,16 @@ export function requiredFieldProps(id: string, error: string | undefined) {
     "aria-invalid": error ? true : undefined,
     "aria-describedby": error ? `${id}-error` : undefined,
   } as const;
+}
+
+/** A failure the user can retry: the message and a "Try again" button. */
+export function RetryError({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <div className="max-w-lg space-y-3">
+      <ErrorAlert>{message}</ErrorAlert>
+      <button type="button" className={submitButtonClass} onClick={onRetry}>
+        Try again
+      </button>
+    </div>
+  );
 }

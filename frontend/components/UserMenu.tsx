@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import type { Session } from "@/lib/session";
+import { focusRingOnDarkClass } from "./FormField";
 
 function initials(name: string): string {
   const parts = name.trim().split(/\s+/);
@@ -45,7 +46,7 @@ export function UserMenu({ session, onSignOut }: { session: Session; onSignOut: 
         aria-expanded={open}
         aria-controls={menuId}
         onClick={() => setOpen((o) => !o)}
-        className="flex items-center gap-2 rounded-full py-1 pl-1 pr-2 text-sm hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:pr-3"
+        className={`flex items-center gap-2 rounded-full py-1 pl-1 pr-2 text-sm hover:bg-white/10 ${focusRingOnDarkClass} sm:pr-3`}
       >
         <span aria-hidden="true" className="flex h-8 w-8 items-center justify-center rounded-full bg-accent text-xs font-bold text-navy">
           {initials(session.name) || "?"}

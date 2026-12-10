@@ -138,7 +138,8 @@ def create_saved_documents_router() -> APIRouter:
                    VALUES (?, ?, ?, ?, ?, ?)""",
                 (*_row_values(body), user.id),
             )
-            return fetch(connection, user.id, cursor.lastrowid or 0)
+            assert cursor.lastrowid is not None
+            return fetch(connection, user.id, cursor.lastrowid)
 
     @router.get("/{document_id}")
     def get_document(document_id: int, request: Request, user: CurrentUser) -> SavedDocument:

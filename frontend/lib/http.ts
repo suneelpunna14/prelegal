@@ -10,14 +10,27 @@ export class ApiError extends Error {
 }
 
 export const NETWORK_ERROR = "Could not reach Prelegal. Check your connection and try again.";
-const GENERIC_ERROR = "Something went wrong. Please try again.";
+export const GENERIC_ERROR = "Something went wrong. Please try again.";
+
+export interface RequestOptions {
+  method?: string;
+  /** Sent as JSON. */
+  body?: unknown;
+  /** Message when the server cannot be reached. */
+  networkError?: string;
+  /** Message for an error reply without a text detail (e.g. a validation error's list). */
+  fallbackError?: string;
+}
 
 /**
- * Sends a request (with a JSON body if given) and returns the parsed JSON reply,
- * or undefined for an empty one. Throws ApiError with the server's message, or
- * with status 0 when the server could not be reached.
+ * Sends a request and returns the parsed JSON reply, or undefined for an empty
+ * (or non-JSON) one. Throws ApiError with the server's message, or with status 0
+ * when the server could not be reached.
  */
-export async function requestJson<T>(path: string, { method = "GET", body }: { method?: string; body?: unknown } = {}): Promise<T> {
+export async function requestJson<T>(
+  path: string,
+  { method = "GET", body, networkError = NETWORK_ERROR, fallbackError = GENERIC_ERROR }: RequestOptions = {},
+): Promise<T> {
   let response: Response;
   try {
     response = await fetch(path, {
@@ -27,7 +40,7 @@ export async function requestJson<T>(path: string, { method = "GET", body }: { m
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
-    throw new ApiError(0, NETWORK_ERROR);
+    throw new ApiError(0, networkError);
   }
   const text = await response.text().catch(() => "");
   let data: unknown;
@@ -37,9 +50,13 @@ export async function requestJson<T>(path: string, { method = "GET", body }: { m
     data = undefined;
   }
   if (!response.ok) {
-    // Validation errors carry a list rather than a string: show a generic message for those.
     const detail = typeof data === "object" && data !== null ? (data as { detail?: unknown }).detail : undefined;
-    throw new ApiError(response.status, typeof detail === "string" ? detail : GENERIC_ERROR);
+    throw new ApiError(response.status, typeof detail === "string" ? detail : fallbackError);
   }
   return data as T;
+}
+
+/** The message to show for a failure: the error's own, or `fallback`. */
+export function errorMessage(err: unknown, fallback = GENERIC_ERROR): string {
+  return err instanceof Error && err.message ? err.message : fallback;
 }

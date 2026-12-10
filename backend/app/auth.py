@@ -180,6 +180,10 @@ class SessionOut(BaseModel):
     user: UserOut | None
 
 
+def _session_out(user: User | None) -> SessionOut:
+    return SessionOut(user=UserOut(name=user.name, email=user.email) if user else None)
+
+
 def create_auth_router() -> APIRouter:
     router = APIRouter(prefix="/auth")
 
@@ -198,7 +202,7 @@ def create_auth_router() -> APIRouter:
             samesite="lax",
             secure=request.app.state.settings.cookie_secure,
         )
-        return SessionOut(user=UserOut(name=user.name, email=user.email))
+        return _session_out(user)
 
     # Sync defs: FastAPI runs them in worker threads, so scrypt and SQLite do not stall the server.
     @router.post("/signup", status_code=201)
@@ -211,7 +215,8 @@ def create_auth_router() -> APIRouter:
                 )
             except sqlite3.IntegrityError:
                 raise HTTPException(status_code=409, detail=EMAIL_TAKEN) from None
-            user = User(cursor.lastrowid or 0, body.name, body.email)
+            assert cursor.lastrowid is not None
+            user = User(cursor.lastrowid, body.name, body.email)
             return sign_in_as(request, response, connection, user)
 
     @router.post("/signin")
@@ -220,7 +225,9 @@ def create_auth_router() -> APIRouter:
             row = connection.execute(
                 "SELECT id, name, email, password_hash FROM users WHERE email = ?", (body.email.strip(),)
             ).fetchone()
-            if not verify_password(body.password, row["password_hash"] if row else _DUMMY_HASH) or row is None:
+            # Checked even for an unknown email (against a dummy hash), so the timing gives nothing away.
+            password_ok = verify_password(body.password, row["password_hash"] if row else _DUMMY_HASH)
+            if row is None or not password_ok:
                 raise HTTPException(status_code=401, detail=BAD_CREDENTIALS)
             return sign_in_as(request, response, connection, User(row["id"], row["name"], row["email"]))
 
@@ -234,7 +241,6 @@ def create_auth_router() -> APIRouter:
 
     @router.get("/me")
     def me(request: Request) -> SessionOut:
-        user = signed_in_user(request)
-        return SessionOut(user=UserOut(name=user.name, email=user.email) if user else None)
+        return _session_out(signed_in_user(request))
 
     return router

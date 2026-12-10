@@ -121,6 +121,13 @@ export function useDocumentSaver(savedId: number | null, onCreated?: (id: number
   useEffect(() => {
     onCreatedRef.current = onCreated;
   }, [onCreated]);
+  // Once the page has moved on, a first save that finishes late must not report its id (and change the address).
+  useEffect(
+    () => () => {
+      onCreatedRef.current = undefined;
+    },
+    [],
+  );
   const saverRef = useRef<DocumentSaver | null>(null);
   function save(payload: SavePayload): Promise<void> {
     // Created on the first save (an event, not a render), then kept: it holds the record's id.

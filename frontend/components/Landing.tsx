@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { DocumentTemplate } from "@/lib/documents";
 import { LOGIN_PATH, SIGNUP_PATH } from "@/lib/routes";
+import { accentButtonClass, focusRingOnDarkClass, submitButtonClass } from "./FormField";
 
 const STEPS = [
   { title: "Describe the deal", text: "Tell the assistant what you need in plain English: who is involved, what it is for and the key terms." },
@@ -8,8 +9,6 @@ const STEPS = [
   { title: "Download and pick up later", text: "Download a clean PDF when it is complete. Every draft is saved to your account." },
 ];
 
-const primaryCta =
-  "rounded-md bg-secondary px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-secondary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
 
 /** The public home page: what Prelegal does, the documents it drafts, and the way in. */
 export function Landing({ templates }: { templates: DocumentTemplate[] }) {
@@ -27,12 +26,12 @@ export function Landing({ templates }: { templates: DocumentTemplate[] }) {
               Paper templates.
             </p>
             <div className="flex flex-wrap items-center gap-3">
-              <Link href={SIGNUP_PATH} className={primaryCta}>
+              <Link href={SIGNUP_PATH} className={submitButtonClass}>
                 Create a free account
               </Link>
               <Link
                 href={LOGIN_PATH}
-                className="rounded-md border border-white/60 px-5 py-2.5 text-sm font-semibold text-white hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                className={`rounded-md border border-white/60 px-4 py-2 text-sm font-semibold text-white hover:bg-white/10 ${focusRingOnDarkClass}`}
               >
                 Sign in
               </Link>
@@ -79,7 +78,7 @@ export function Landing({ templates }: { templates: DocumentTemplate[] }) {
             {templates.length} agreements, ready to draft
           </h2>
           <p className="mt-2 max-w-2xl text-muted">
-            Every document starts from a Common Paper standard, used by thousands of companies.
+            Every document starts from a Common Paper standard agreement, free to use under CC BY 4.0.
           </p>
           <ul className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {templates.map(({ definition }) => (
@@ -98,7 +97,7 @@ export function Landing({ templates }: { templates: DocumentTemplate[] }) {
             <h2 className="text-xl font-bold">Ready to draft your first agreement?</h2>
             <p className="mt-1 text-sm text-white/80">Drafts are a starting point: have a lawyer review them before you sign.</p>
           </div>
-          <Link href={SIGNUP_PATH} className="rounded-md bg-accent px-5 py-2.5 text-sm font-semibold text-navy hover:bg-accent/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
+          <Link href={SIGNUP_PATH} className={accentButtonClass}>
             Get started
           </Link>
         </div>

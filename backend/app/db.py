@@ -1,4 +1,5 @@
-"""SQLite database. Temporary for V1: it starts empty every time the app starts."""
+"""SQLite database: users, their sessions and their saved documents. By design it is
+recreated empty every time the app starts, so accounts and documents last until a restart."""
 
 import sqlite3
 from collections.abc import Iterator

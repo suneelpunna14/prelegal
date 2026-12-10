@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from "react";
 import { MAX_MESSAGE_LENGTH, type ChatMessage } from "@/lib/chat";
+import { errorMessage } from "@/lib/http";
 import { ErrorAlert, inputClass, submitButtonClass } from "./FormField";
 
 interface ChatPanelProps {
@@ -61,7 +62,7 @@ export function ChatPanel({ greeting, respond, ready = true, inputRef, initialMe
       // Take the message back so the user can send it again as it is, or edit it.
       setMessages(messages);
       setInput(text);
-      setError(err instanceof Error && err.message ? err.message : "Something went wrong. Please try again.");
+      setError(errorMessage(err));
     } finally {
       setPending(false);
       textareaRef.current?.focus();

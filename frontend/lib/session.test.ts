@@ -93,6 +93,19 @@ describe("useSession", () => {
     await waitFor(() => expect(result.current.status).toBe("signedOut"));
   });
 
+  it("does not let a check that started before signing in undo it", async () => {
+    let answerCheck!: (r: Response) => void;
+    fetchMock.mockReturnValueOnce(new Promise((resolve) => (answerCheck = resolve)));
+    const { result } = renderHook(() => useSession());
+
+    fetchMock.mockReturnValueOnce(json(200, { user: JANE }));
+    await act(() => signIn({ email: "jane@example.com", password: "secret pass" }));
+    expect(result.current.status).toBe("signedIn");
+
+    await act(async () => answerCheck(new Response(JSON.stringify({ user: null }), { status: 200 })));
+    expect(result.current).toEqual({ status: "signedIn", session: JANE });
+  });
+
   it("prerenders as loading without asking the backend", () => {
     function Probe() {
       return createElement("p", null, useSession().status);

@@ -84,6 +84,22 @@ def test_sign_up_rejects_invalid_details(client: TestClient) -> None:
     assert me(client) is None
 
 
+def test_sign_up_rejects_a_password_that_cannot_be_hashed(client: TestClient) -> None:
+    # JSON allows a lone surrogate (\ud800), which has no UTF-8 form: a clear 422, not a crash.
+    body = '{"name": "Jane", "email": "jane@example.com", "password": "long enough \\ud800"}'
+    response = client.post("/api/auth/signup", content=body, headers={"Content-Type": "application/json"})
+    assert response.status_code == 422
+    assert me(client) is None
+
+
+def test_validation_errors_never_echo_the_password(client: TestClient) -> None:
+    response = client.post("/api/auth/signup", json={"name": "Jane", "email": "jane@example.com", "password": "Zq9!xy"})
+    assert response.status_code == 422
+    assert "Zq9!xy" not in response.text
+    [error] = response.json()["detail"]
+    assert set(error) == {"type", "loc", "msg"} and error["loc"] == ["body", "password"]
+
+
 def test_the_secure_flag_is_set_when_configured(tmp_path: Path) -> None:
     settings = Settings(db_path=tmp_path / "prelegal.db", static_dir=tmp_path / "missing", cookie_secure=True)
     with TestClient(create_app(settings)) as client:

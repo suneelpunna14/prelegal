@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { DOCUMENTS_PATH, DRAFT_PATH, LOGIN_PATH } from "@/lib/routes";
 import { signOut, useSession } from "@/lib/session";
 import { Brand } from "./Brand";
+import { focusRingOnDarkClass } from "./FormField";
 import { LoadingNotice } from "./LoadingNotice";
 import { SiteFooter } from "./SiteFooter";
 import { UserMenu } from "./UserMenu";
@@ -45,7 +46,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="mx-auto flex h-full max-w-7xl items-center gap-2 px-4 sm:gap-6 sm:px-6">
           <Link
             href={DOCUMENTS_PATH}
-            className="rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+            className={`rounded-md ${focusRingOnDarkClass}`}
           >
             <Brand className="[&>span]:hidden sm:[&>span]:inline" />
             <span className="sr-only"> home</span>
@@ -58,7 +59,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   key={href}
                   href={href}
                   aria-current={current ? "page" : undefined}
-                  className={`whitespace-nowrap rounded-md px-2.5 py-1.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:px-3 ${
+                  className={`whitespace-nowrap rounded-md px-2.5 py-1.5 sm:px-3 ${focusRingOnDarkClass} ${
                     current ? "bg-white/15 text-white" : "text-white/80 hover:bg-white/10 hover:text-white"
                   }`}
                 >

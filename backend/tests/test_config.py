@@ -42,3 +42,12 @@ def test_a_missing_or_blank_llm_setting_is_none(monkeypatch: pytest.MonkeyPatch,
         monkeypatch.setenv(name, value)
     settings = get_settings()
     assert getattr(settings, name.lower()) is None
+
+
+@pytest.mark.parametrize(("value", "expected"), [(None, False), ("", False), ("0", False), ("no", False), ("1", True), ("true", True), (" YES ", True)])
+def test_reads_whether_the_session_cookie_is_secure(monkeypatch: pytest.MonkeyPatch, value: str | None, expected: bool) -> None:
+    if value is None:
+        monkeypatch.delenv("PRELEGAL_COOKIE_SECURE", raising=False)
+    else:
+        monkeypatch.setenv("PRELEGAL_COOKIE_SECURE", value)
+    assert get_settings().cookie_secure is expected

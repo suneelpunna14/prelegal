@@ -9,7 +9,7 @@
  * visible again, so signing out in another tab is noticed.
  */
 import { useSyncExternalStore } from "react";
-import { ApiError, requestJson } from "./http";
+import { ApiError, requestJson, type RequestOptions } from "./http";
 
 export interface Session {
   name: string;
@@ -65,6 +65,8 @@ const SIGNED_OUT: SessionState = { status: "signedOut", session: null };
 
 let state: SessionState = LOADING;
 let checking: Promise<void> | null = null;
+// Bumped by every sign-in and sign-out here, so a check that started before one cannot undo it.
+let version = 0;
 const listeners = new Set<() => void>();
 
 function setState(next: SessionState) {
@@ -72,14 +74,23 @@ function setState(next: SessionState) {
   listeners.forEach((listener) => listener());
 }
 
-function signedIn(session: Session | null): SessionState {
-  return session ? { status: "signedIn", session: { name: session.name, email: session.email } } : SIGNED_OUT;
+/** Records a sign-in or sign-out made here, superseding any check still in flight. */
+function settle(next: SessionState) {
+  version++;
+  setState(next);
+}
+
+function toState(session: Session | null): SessionState {
+  return session ? { status: "signedIn", session } : SIGNED_OUT;
 }
 
 /** Asks the backend who is signed in (one request at a time). */
 function refresh(): Promise<void> {
+  const started = version;
   checking ??= requestJson<{ user: Session | null }>("/api/auth/me")
-    .then((data) => setState(signedIn(data?.user ?? null)))
+    .then((data) => {
+      if (version === started) setState(toState(data?.user ?? null));
+    })
     // Unreachable server: keep what we knew, or count as signed out if we knew nothing.
     .catch(() => {
       if (state.status === "loading") setState(SIGNED_OUT);
@@ -114,22 +125,19 @@ export function useSession(): SessionState {
 
 // --- Actions ---
 
+async function authenticate(path: string, body: object): Promise<void> {
+  const data = await requestJson<{ user: Session }>(path, { method: "POST", body });
+  settle(toState(data.user));
+}
+
 /** Signs in. Throws ApiError (e.g. 401 "Incorrect email or password.") on failure. */
-export async function signIn(input: SignInInput): Promise<void> {
-  const data = await requestJson<{ user: Session }>("/api/auth/signin", {
-    method: "POST",
-    body: { email: input.email.trim(), password: input.password },
-  });
-  setState(signedIn(data.user));
+export function signIn({ email, password }: SignInInput): Promise<void> {
+  return authenticate("/api/auth/signin", { email: email.trim(), password });
 }
 
 /** Creates an account and signs in. Throws ApiError (e.g. 409 when the email is taken). */
-export async function signUp(input: SignUpInput): Promise<void> {
-  const data = await requestJson<{ user: Session }>("/api/auth/signup", {
-    method: "POST",
-    body: { name: input.name.trim(), email: input.email.trim(), password: input.password },
-  });
-  setState(signedIn(data.user));
+export function signUp({ name, email, password }: SignUpInput): Promise<void> {
+  return authenticate("/api/auth/signup", { name: name.trim(), email: email.trim(), password });
 }
 
 /** Signs out on the server (best effort) and here. */
@@ -139,19 +147,19 @@ export async function signOut(): Promise<void> {
   } catch {
     // Signed out here regardless; the session will expire on the server.
   }
-  setState(SIGNED_OUT);
+  settle(SIGNED_OUT);
 }
 
 /** Records that the backend no longer recognises the session (an API call answered 401). */
 export function expireSession(): void {
-  if (state.status !== "signedOut") setState(SIGNED_OUT);
+  if (state.status !== "signedOut") settle(SIGNED_OUT);
 }
 
 /**
  * requestJson for routes that need a signed-in user: a 401 also signs the user
  * out here, so the app sends them to the sign-in page.
  */
-export async function authedRequest<T>(path: string, init?: Parameters<typeof requestJson>[1]): Promise<T> {
+export async function authedRequest<T>(path: string, init?: RequestOptions): Promise<T> {
   try {
     return await requestJson<T>(path, init);
   } catch (err) {
@@ -164,6 +172,7 @@ export async function authedRequest<T>(path: string, init?: Parameters<typeof re
 export function resetSessionForTests(): void {
   state = LOADING;
   checking = null;
+  version = 0;
   listeners.clear();
   document.removeEventListener("visibilitychange", onVisible);
 }

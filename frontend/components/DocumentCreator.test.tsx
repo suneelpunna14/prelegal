@@ -525,6 +525,23 @@ describe("DocumentCreator: saving to My documents", () => {
     expect(onCreated).toHaveBeenCalledTimes(1);
   });
 
+  it("does not report a first save that finishes after the page has moved on", async () => {
+    const user = userEvent.setup();
+    const onCreated = vi.fn();
+    let finishSave!: (r: Response) => void;
+    const chat = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url, init) =>
+      url.startsWith("/api/documents") ? new Promise((resolve) => (finishSave = resolve)) : chat(url, init),
+    );
+    const { unmount } = render(<DocumentCreator templates={templates} onCreated={onCreated} />);
+    await chooseNda(user);
+    await waitFor(() => expect(saves()).toHaveLength(1));
+
+    unmount();
+    await act(async () => finishSave(new Response(JSON.stringify({ id: SAVED_ID }), { status: 201 })));
+    expect(onCreated).not.toHaveBeenCalled();
+  });
+
   it("keeps chatting when a save fails and says it will try again", async () => {
     const user = userEvent.setup();
     vi.spyOn(console, "error").mockImplementation(() => {});

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { ApiError } from "@/lib/http";
+import { errorMessage } from "@/lib/http";
 import { DOCUMENTS_PATH, DRAFT_PATH } from "@/lib/routes";
 import {
   MIN_PASSWORD,
@@ -19,9 +19,9 @@ import { ErrorAlert, Field, focusFirstInvalid, inputClass, requiredFieldProps, s
 type Mode = "signIn" | "signUp";
 
 const SETTINGS = {
-  signIn: { submit: "Sign in", busy: "Signing in…", next: DOCUMENTS_PATH },
+  signIn: { submit: "Sign in", busy: "Signing in…", next: DOCUMENTS_PATH, validate: validateSignIn, send: signIn },
   // A new account has nothing saved yet: go straight to drafting.
-  signUp: { submit: "Create account", busy: "Creating your account…", next: DRAFT_PATH },
+  signUp: { submit: "Create account", busy: "Creating your account…", next: DRAFT_PATH, validate: validateSignUp, send: signUp },
 } as const;
 
 /**
@@ -39,8 +39,7 @@ export function AuthForm({ mode }: { mode: Mode }) {
   const [submitting, setSubmitting] = useState(false);
   const settings = SETTINGS[mode];
 
-  const validate = (input: SignUpInput): FormErrors<SignUpInput> => (mode === "signUp" ? validateSignUp(input) : validateSignIn(input));
-  const errors = showErrors ? validate(values) : {};
+  const errors: FormErrors<SignUpInput> = showErrors ? settings.validate(values) : {};
 
   // Signed in (here, or already, or in another tab): go into the app.
   useEffect(() => {
@@ -50,16 +49,16 @@ export function AuthForm({ mode }: { mode: Mode }) {
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     setServerError(null);
-    if (Object.keys(validate(values)).length > 0) {
+    if (Object.keys(settings.validate(values)).length > 0) {
       setShowErrors(true);
       focusFirstInvalid(() => formRef.current);
       return;
     }
     setSubmitting(true);
     try {
-      await (mode === "signUp" ? signUp(values) : signIn(values));
+      await settings.send(values);
     } catch (err) {
-      setServerError(err instanceof ApiError ? err.message : "Something went wrong. Please try again.");
+      setServerError(errorMessage(err));
       setSubmitting(false);
     }
   }
@@ -87,7 +86,7 @@ export function AuthForm({ mode }: { mode: Mode }) {
           <input autoComplete="name" placeholder="Jane Doe" {...inputProps("name")} />
         </Field>
       )}
-      <Field label="Work email" error={errors.email} controlId="auth-email" required>
+      <Field label="Email" error={errors.email} controlId="auth-email" required>
         <input type="email" autoComplete="email" placeholder="jane@example.com" {...inputProps("email")} />
       </Field>
       <Field

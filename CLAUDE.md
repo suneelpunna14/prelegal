@@ -61,15 +61,15 @@ These are Tailwind theme tokens in `frontend/app/globals.css`: `accent`, `primar
 
 ## Implementation status
 
-Updated 2026-12-10 after PL-7.
+Updated 2026-12-10 after PL-8.
 
 **Done**
 - PL-2: Common Paper templates in `templates/` and `catalog.json`.
 - PL-4: Mutual NDA creator: live preview, client-side PDF download, cover page filling and validation (`frontend/lib/nda.ts`). Its form was replaced by the AI chat in PL-6; its page became the generic drafting page in PL-7.
 - PL-5: V1 foundation:
   - `backend/`: FastAPI app (`app/main.py`) with `GET /api/health`, JSON 404s under `/api`, and the static frontend for all other paths. Settings via `PRELEGAL_DB_PATH` and `PRELEGAL_STATIC_DIR` (`app/config.py`).
-  - SQLite (`app/db.py`, stdlib `sqlite3`): recreated on every start; `users` table with `id`, `email` (unique, case-insensitive), `name`, nullable `password_hash`, `created_at`. Nothing writes to it yet.
-  - Frontend routes: `/` redirects; `/login/` is a temporary sign-in (name and email, no password, stored in localStorage by `frontend/lib/session.ts`; not a security boundary); app pages are inside `AppShell` (`frontend/app/(app)/`), which sends signed-out users to `/login/`.
+  - SQLite (`app/db.py`, stdlib `sqlite3`): recreated on every start (tables: see PL-8).
+  - App pages are inside `AppShell` (`frontend/app/(app)/`), which sends signed-out users to `/login/`. (The temporary localStorage sign-in was replaced in PL-8.)
   - Multi-stage `Dockerfile` (Node build, Python 3.12 runtime, port 8000) and the start/stop scripts.
 - PL-6: AI chat for the Mutual NDA (replaced the form):
   - `backend/app/llm.py`: generic structured-output client (LiteLLM; OpenRouter/Cerebras, or OpenAI as the fallback provider); `get_llm` dependency, faked in tests. Keys in `app/config.py`; with neither key the chat answers 503.
@@ -81,10 +81,19 @@ Updated 2026-12-10 after PL-7.
   - `app/nda_chat.py` (NDA schema/prompt/clean-up), `app/document_chat.py` (any field-list document: the model returns `[{field, value}]`), `app/documents.py` (loads `documents.json`; party details become fields `<party>.company|name|title|noticeAddress`), `app/drafting.py` (shared limits, dates, prompt rules).
   - Frontend: `lib/documentChat.ts` (request, greeting), `lib/documents.ts` (field-list documents: merge updates, missing fields, `generateCoverPage`), `lib/drafts.ts` (NDA or field-list draft behind one API), `lib/markdown.ts` (shared `marked` with indented code off: the DPA indents sub-clauses), `lib/dates.ts`, `lib/pdfFont.ts`, `components/DocumentCreator.tsx` (chat + preview or the list of documents), `DocumentPreview.tsx`, `DocumentPdf.tsx`.
 
+- PL-8: accounts, saved documents and polish:
+  - `backend/app/auth.py`: `/api/auth/signup|signin|signout` and `GET /api/auth/me` (`{"user": null}` when signed out, never a 401). scrypt password hashes; server-side `sessions` (SHA-256 of a random token) in an HttpOnly SameSite=Lax cookie, 14 days; `PRELEGAL_COOKIE_SECURE` adds Secure. `current_user` dependency (401) protects `/api/chat` and the documents API.
+  - `backend/app/saved_documents.py`: `/api/documents` list/create/get/replace/delete, scoped to the user (another user's id is a 404); values checked with the chat's `drafter_for`. Tables `users` (password required), `sessions`, `saved_documents`.
+  - `app/main.py`: 422s never echo the input (it may hold a password).
+  - Frontend routes: public `app/(public)/` (`/` landing page, `/login/`, `/signup/`; `AuthForm`, `AuthCard`, `PublicHeader`, `SiteFooter`) and signed-in `app/(app)/` (`/documents/` My documents, `/draft/`, `/draft/?id=N` via `DraftWorkspace` in `<Suspense>`). `AppShell` has New document / My documents navigation and `UserMenu`.
+  - `lib/session.ts` (store over `/api/auth/me`, `authedRequest` signs out on 401), `lib/http.ts` (`requestJson`, `ApiError`, `errorMessage`), `lib/savedDocuments.ts` (API, `DocumentSaver`: one request at a time, newest snapshot wins), `lib/useLoad.ts`. `DocumentCreator` auto-saves after every reply once a document is chosen; after the first save the address becomes `/draft/?id=N` without remounting. Disclaimer on the drafting page: drafts are subject to legal review.
+  - Shared UI classes in `components/FormField.tsx` (`submitButtonClass`, `accentButtonClass` for navy backgrounds, focus rings, `RetryError`).
+  - `frontend/scripts/flatten-export-segments.mjs` runs after `next build`: Next.js 16.5 on Windows writes prefetch segment files into nested folders (404s); no-op on Linux/Docker.
+
 **Not built yet**
-- Real sign up and sign in against the `users` table, and saving documents.
+- Nothing tracked here beyond the done items; accounts and documents still reset on every restart by design.
 
 **Testing**
 - Frontend: `npm test` (Vitest); `npm run test:e2e` builds and runs Playwright against the FastAPI-served build on port 8000 (`E2E_DEV=1` for the dev server).
 - Backend: `cd backend && uv run pytest`.
-- No test calls the real LLM: pytest overrides `get_llm` with a fake, Vitest stubs `fetch`, and Playwright mocks `POST /api/chat` with `page.route` (its backend runs with both keys blank). Shared assistant-turn fixtures are in `frontend/test/turns.ts` and `backend/tests/fakes.py`. Details: `frontend/TESTING.md`.
+- No test calls the real LLM: pytest overrides `get_llm` with a fake, Vitest stubs `fetch` (`frontend/test/api.ts` routes by method and path), and Playwright mocks `POST /api/chat` with `page.route` (its backend runs with both keys blank). Playwright signs up a fresh user per test through the real API (`signInAs` in `e2e/helpers.ts`); auth and saving run against the real backend. Shared assistant-turn fixtures are in `frontend/test/turns.ts` and `backend/tests/fakes.py`. Details: `frontend/TESTING.md`.

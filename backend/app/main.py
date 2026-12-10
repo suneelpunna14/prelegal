@@ -4,7 +4,9 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import APIRouter, FastAPI, HTTPException
+from fastapi import APIRouter, FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.auth import create_auth_router
@@ -36,6 +38,13 @@ def create_api_router() -> APIRouter:
     return router
 
 
+async def validation_error(_request: Request, exc: RequestValidationError) -> JSONResponse:
+    """422 like FastAPI's own, but without echoing the input: it may hold a password
+    (and text JSON allows but UTF-8 cannot encode, such as a lone surrogate, would break the reply)."""
+    errors = [{"type": e["type"], "loc": list(e["loc"]), "msg": e["msg"]} for e in exc.errors()]
+    return JSONResponse(status_code=422, content={"detail": errors})
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
 
@@ -46,6 +55,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         yield
 
     app = FastAPI(title="Prelegal", lifespan=lifespan)
+    app.add_exception_handler(RequestValidationError, validation_error)  # type: ignore[arg-type]
     app.state.settings = settings
     app.state.catalog = load_catalog(settings.documents_path)
     app.include_router(create_api_router())
