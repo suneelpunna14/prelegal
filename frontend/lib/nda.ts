@@ -97,7 +97,11 @@ function years(count: number): string {
   return `${count} year${count === 1 ? "" : "s"}`;
 }
 
-/** Earliest and latest years accepted for the effective date. */
+/** Allowed length of the MNDA and confidentiality terms, in years (also in backend/app/nda_chat.py). */
+export const MIN_TERM_YEARS = 1;
+export const MAX_TERM_YEARS = 10;
+
+/** Earliest and latest years accepted for the effective date (also in backend/app/nda_chat.py). */
 export const MIN_YEAR = 1900;
 export const MAX_YEAR = 2199;
 

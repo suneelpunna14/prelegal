@@ -19,3 +19,26 @@ def test_environment_overrides(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) 
     settings = get_settings()
     assert settings.db_path == tmp_path / "x.db"
     assert settings.static_dir == tmp_path / "static"
+
+
+def test_reads_the_llm_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENROUTER_API_KEY", " sk-or-test \n")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-oa-test")
+    monkeypatch.setenv("OPENAI_MODEL", "gpt-4.1")
+    settings = get_settings()
+    assert settings.openrouter_api_key == "sk-or-test"
+    assert settings.openai_api_key == "sk-oa-test"
+    assert settings.openai_model == "gpt-4.1"
+    assert "sk-or-test" not in repr(settings)
+    assert "sk-oa-test" not in repr(settings)
+
+
+@pytest.mark.parametrize("name", ["OPENROUTER_API_KEY", "OPENAI_API_KEY", "OPENAI_MODEL"])
+@pytest.mark.parametrize("value", [None, "", "   "])
+def test_a_missing_or_blank_llm_setting_is_none(monkeypatch: pytest.MonkeyPatch, name: str, value: str | None) -> None:
+    if value is None:
+        monkeypatch.delenv(name, raising=False)
+    else:
+        monkeypatch.setenv(name, value)
+    settings = get_settings()
+    assert getattr(settings, name.lower()) is None

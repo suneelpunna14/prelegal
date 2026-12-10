@@ -9,6 +9,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.config import Settings, get_settings
 from app.db import reset_db
+from app.nda_chat import create_nda_chat_router
 
 logger = logging.getLogger(__name__)
 
@@ -20,7 +21,9 @@ def create_api_router() -> APIRouter:
     def health() -> dict[str, str]:
         return {"status": "ok"}
 
-    # Unknown API paths get a JSON 404 rather than the frontend's 404 page.
+    router.include_router(create_nda_chat_router())
+
+    # Registered last. Unknown API paths get a JSON 404 rather than the frontend's 404 page.
     @router.api_route("/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)
     def not_found(path: str) -> None:
         raise HTTPException(status_code=404, detail="Not found")

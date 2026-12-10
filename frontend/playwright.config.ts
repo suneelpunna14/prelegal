@@ -39,6 +39,9 @@ export default defineConfig({
         env: {
           PRELEGAL_STATIC_DIR: path.resolve(__dirname, "out"),
           PRELEGAL_DB_PATH: path.resolve(__dirname, "../backend/data/e2e.db"),
+          // The tests mock the assistant's answers; the real LLM is never called.
+          OPENROUTER_API_KEY: "",
+          OPENAI_API_KEY: "",
         },
         url: `${BASE_URL}/api/health`,
         reuseExistingServer: !process.env.CI,

@@ -19,6 +19,8 @@ powershell -ExecutionPolicy Bypass -File scripts\stop-windows.ps1
 
 If a `.env` file exists in the project root it is passed to the container (use plain `KEY=value` lines). The SQLite database is created from scratch every time the container starts.
 
+The AI assistant needs an API key. Copy `.env.example` to `.env` and set either `OPENROUTER_API_KEY` ([OpenRouter](https://openrouter.ai), the default) or `OPENAI_API_KEY` (OpenAI directly; optionally `OPENAI_MODEL`, default `gpt-5.4-mini`). Without a key the app still runs, but the assistant answers that it is not configured.
+
 Sign-in is temporary for now: enter a name and email to get into the app. No password is checked and nothing is sent to the server.
 
 ## Project layout
@@ -36,12 +38,12 @@ Sign-in is temporary for now: enter a name and email to get into the app. No pas
 # Backend: tests, and a local server for an existing frontend build
 cd backend
 uv run pytest
-uv run uvicorn app.main:app --reload --port 8000   # serves ../frontend/out
+uv run --env-file ../.env uvicorn app.main:app --reload --port 8000   # serves ../frontend/out
 
 # Frontend
 cd frontend
 npm install
-npm run dev        # http://localhost:3000
+npm run dev        # http://localhost:3000 (no /api here: the assistant needs the build served on port 8000)
 npm test           # unit tests
 npm run test:e2e   # build, then end-to-end tests against the backend
 ```
