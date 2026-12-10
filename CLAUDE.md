@@ -8,7 +8,7 @@ The available documents are covered in the catalog.json file in the project root
 
 @catalog.json
 
-The current implementation supports all 11 document types via AI chat with full user authentication and document persistence.
+The current implementation is the V1 foundation: a FastAPI backend serving the statically built Next.js frontend in Docker, with a temporary SQLite database (users table) recreated on every start. The only document tool so far is the Mutual NDA creator, filled in through a form rather than AI chat. Sign-in is temporary (name and email kept in the browser, no password); real authentication, AI chat, the other document types and document persistence are still to come.
 
 ## Development process
 
