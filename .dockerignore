@@ -1,0 +1,16 @@
+.git
+.github
+.claude
+**/node_modules
+**/__pycache__
+**/.venv
+**/.pytest_cache
+frontend/.next
+frontend/out
+frontend/test-results
+frontend/playwright-report
+backend/data
+*.db
+# Secrets are passed at run time with --env-file, never baked into the image.
+.env
+.env.*

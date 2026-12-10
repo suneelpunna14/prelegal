@@ -2,3 +2,46 @@
 A platform for drafting common legal documents
 
 > **Status: work in progress.** This project is under active development. The first version is expected to be finished within one week, by **December 15, 2026**. Until then, features and documentation may be incomplete or change without notice.
+
+## Running Prelegal
+
+Requires [Docker](https://docs.docker.com/get-docker/). The scripts build one image (the Next.js frontend as static files, served by the FastAPI backend) and run it at **http://localhost:8000**.
+
+```bash
+scripts/start-mac.sh      # or scripts/start-linux.sh
+scripts/stop-mac.sh       # or scripts/stop-linux.sh
+```
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\start-windows.ps1
+powershell -ExecutionPolicy Bypass -File scripts\stop-windows.ps1
+```
+
+If a `.env` file exists in the project root it is passed to the container (use plain `KEY=value` lines). The SQLite database is created from scratch every time the container starts.
+
+Sign-in is temporary for now: enter a name and email to get into the app. No password is checked and nothing is sent to the server.
+
+## Project layout
+
+| Folder | Contents |
+| --- | --- |
+| `frontend/` | Next.js app, exported as static files. See [frontend/README.md](frontend/README.md) |
+| `backend/` | FastAPI app (a [uv](https://docs.astral.sh/uv/) project): the `/api` routes, the static frontend, and the SQLite database |
+| `templates/` | Common Paper legal templates, listed in `catalog.json` |
+| `scripts/` | Start and stop scripts for macOS, Linux and Windows |
+
+## Development
+
+```bash
+# Backend: tests, and a local server for an existing frontend build
+cd backend
+uv run pytest
+uv run uvicorn app.main:app --reload --port 8000   # serves ../frontend/out
+
+# Frontend
+cd frontend
+npm install
+npm run dev        # http://localhost:3000
+npm test           # unit tests
+npm run test:e2e   # build, then end-to-end tests against the backend
+```

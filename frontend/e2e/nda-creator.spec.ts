@@ -1,14 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { pdfText } from "../test/pdfText";
-
-/** Collects console errors and uncaught exceptions so each test can assert there were none. */
-function trackErrors(page: Page) {
-  const errors: string[] = [];
-  page.on("console", (msg) => msg.type() === "error" && errors.push(msg.text()));
-  page.on("pageerror", (err) => errors.push(err.message));
-  return errors;
-}
+import { signInAs, TEST_USER, trackErrors } from "./helpers";
 
 const preview = (page: Page) => page.locator("article.nda-document");
 const partyGroup = (page: Page, title: string) => page.getByRole("group", { name: title });
@@ -34,9 +27,11 @@ async function fillAll(page: Page) {
 }
 
 test.describe("Mutual NDA creator", () => {
+  test.beforeEach(({ page }) => signInAs(page));
+
   test("loads with defaults and no console errors", async ({ page }) => {
     const errors = trackErrors(page);
-    await page.goto("/");
+    await page.goto("/nda/");
 
     await expect(page).toHaveTitle("Mutual NDA Creator | Prelegal");
     await expect(page.getByRole("heading", { name: "Mutual NDA Creator" })).toBeVisible();
@@ -44,12 +39,13 @@ test.describe("Mutual NDA creator", () => {
     await expect(page.getByLabel(/effective date/i)).toHaveValue(today);
     await expect(preview(page).getByRole("heading", { name: "Mutual Non-Disclosure Agreement", level: 1 })).toBeVisible();
     await expect(page.getByRole("button", { name: "Download PDF" })).toBeEnabled();
+    await expect(page.getByRole("banner")).toContainText(TEST_USER.name);
     expect(errors).toEqual([]);
   });
 
   test("reflects every form field in the live preview", async ({ page }) => {
     const errors = trackErrors(page);
-    await page.goto("/");
+    await page.goto("/nda/");
     await fillAll(page);
 
     const doc = preview(page);
@@ -69,7 +65,7 @@ test.describe("Mutual NDA creator", () => {
 
   test("downloads a PDF containing the entered terms", async ({ page }) => {
     const errors = trackErrors(page);
-    await page.goto("/");
+    await page.goto("/nda/");
     await fillAll(page);
 
     const [download] = await Promise.all([
@@ -103,7 +99,7 @@ test.describe("Mutual NDA creator", () => {
 
   test("blocks downloading an incomplete agreement and points to the missing fields", async ({ page }) => {
     const errors = trackErrors(page);
-    await page.goto("/");
+    await page.goto("/nda/");
     let downloaded = false;
     page.on("download", () => (downloaded = true));
 
@@ -122,7 +118,7 @@ test.describe("Mutual NDA creator", () => {
 
   test("renders Polish, Cyrillic and Greek names in the downloaded PDF", async ({ page }) => {
     const errors = trackErrors(page);
-    await page.goto("/");
+    await page.goto("/nda/");
     await fillAll(page);
     const p1 = partyGroup(page, "Party 1");
     await p1.getByRole("textbox", { name: "Print name" }).fill("Łukasz Żółć");
@@ -141,13 +137,13 @@ test.describe("Mutual NDA creator", () => {
   });
 
   test("warns before downloading text the PDF font cannot draw", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/nda/");
     await partyGroup(page, "Party 2").getByRole("textbox", { name: "Company" }).fill("株式会社テスト");
     await expect(page.getByRole("main").getByRole("status")).toContainText("株 式 会 社 テ ス ト");
   });
 
   test("lets the effective date be cleared, and requires it again", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/nda/");
     await fillAll(page);
     const date = page.getByLabel(/effective date/i);
 
@@ -162,7 +158,7 @@ test.describe("Mutual NDA creator", () => {
 
   test("never prints 'Invalid Date' when a long year is typed", async ({ page, isMobile }) => {
     test.skip(isMobile, "mobile browsers use a native date picker");
-    await page.goto("/");
+    await page.goto("/nda/");
     await fillAll(page);
     const date = page.getByLabel(/effective date/i);
 
@@ -180,7 +176,7 @@ test.describe("Mutual NDA creator", () => {
 
   test("shows hostile input as plain text", async ({ page }) => {
     const errors = trackErrors(page);
-    await page.goto("/");
+    await page.goto("/nda/");
     await page.evaluate(() => ((window as unknown as { __xss: number }).__xss = 0));
 
     const payload = '<img src=x onerror="window.__xss=1"><script>window.__xss=1</script>[link](javascript:window.__xss=1)';
@@ -196,7 +192,7 @@ test.describe("Mutual NDA creator", () => {
 
   test("can be filled in using only the keyboard", async ({ page, isMobile }) => {
     test.skip(isMobile, "keyboard navigation is a desktop concern");
-    await page.goto("/");
+    await page.goto("/nda/");
 
     // Shift+Tab back from the years select lands on the checked radio of the group.
     await page.getByRole("combobox", { name: "MNDA term in years" }).focus();
@@ -211,10 +207,17 @@ test.describe("Mutual NDA creator", () => {
     await page.keyboard.press("Tab");
     await expect(page.getByRole("textbox", { name: /jurisdiction/i })).toBeFocused();
     await expect(preview(page)).toContainText("Governing Law: Delaware");
+
+    // The scrollable preview pane can be reached and scrolled with the keyboard.
+    const pane = page.getByRole("region", { name: "Agreement preview" });
+    await pane.focus();
+    await expect(pane).toBeFocused();
+    await page.keyboard.press("PageDown");
+    await expect.poll(() => pane.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
   });
 
   test("lays out without horizontal scrolling", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/nda/");
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
     await page.getByRole("button", { name: "Download PDF" }).scrollIntoViewIfNeeded();

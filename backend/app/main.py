@@ -1,0 +1,54 @@
+"""FastAPI app: JSON API under /api, and the static frontend for everything else."""
+
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from fastapi import APIRouter, FastAPI, HTTPException
+from fastapi.staticfiles import StaticFiles
+
+from app.config import Settings, get_settings
+from app.db import reset_db
+
+logger = logging.getLogger(__name__)
+
+
+def create_api_router() -> APIRouter:
+    router = APIRouter(prefix="/api")
+
+    @router.get("/health")
+    def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    # Unknown API paths get a JSON 404 rather than the frontend's 404 page.
+    @router.api_route("/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)
+    def not_found(path: str) -> None:
+        raise HTTPException(status_code=404, detail="Not found")
+
+    return router
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or get_settings()
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        reset_db(settings.db_path)
+        logger.info("Created a fresh database at %s", settings.db_path)
+        yield
+
+    app = FastAPI(title="Prelegal", lifespan=lifespan)
+    app.state.settings = settings
+    app.include_router(create_api_router())
+
+    # Mounted last so /api routes take precedence. html=True serves index.html for
+    # directories (/nda/ -> nda/index.html) and 404.html for unknown paths.
+    if settings.static_dir.is_dir():
+        app.mount("/", StaticFiles(directory=settings.static_dir, html=True), name="frontend")
+    else:
+        logger.warning("Frontend build not found at %s; serving the API only", settings.static_dir)
+
+    return app
+
+
+app = create_app()

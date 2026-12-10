@@ -1,6 +1,14 @@
+import path from "node:path";
 import { defineConfig, devices } from "@playwright/test";
 
-const PORT = Number(process.env.PORT ?? 3000);
+/**
+ * By default the tests run against the production setup: the static export in
+ * out/ (run `npm run build` first, or use `npm run test:e2e`) served by the
+ * FastAPI backend on port 8000. Set E2E_DEV=1 to test the Next dev server instead.
+ */
+const DEV = !!process.env.E2E_DEV;
+const PORT = Number(process.env.PORT ?? (DEV ? 3000 : 8000));
+const BASE_URL = `http://localhost:${PORT}`;
 
 export default defineConfig({
   testDir: "./e2e",
@@ -9,7 +17,7 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? "github" : "list",
   use: {
-    baseURL: `http://localhost:${PORT}`,
+    baseURL: BASE_URL,
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
@@ -17,11 +25,23 @@ export default defineConfig({
     { name: "desktop", use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
     { name: "mobile", use: { ...devices["Pixel 7"] } },
   ],
-  // Reuses a dev server that is already running; otherwise starts one.
-  webServer: {
-    command: "npm run dev",
-    url: `http://localhost:${PORT}`,
-    reuseExistingServer: !process.env.CI,
-    timeout: 120_000,
-  },
+  // Reuses a server that is already running; otherwise starts one.
+  webServer: DEV
+    ? {
+        command: `npm run dev -- --port ${PORT}`,
+        url: BASE_URL,
+        reuseExistingServer: !process.env.CI,
+        timeout: 120_000,
+      }
+    : {
+        command: `uv run uvicorn app.main:app --port ${PORT}`,
+        cwd: path.resolve(__dirname, "../backend"),
+        env: {
+          PRELEGAL_STATIC_DIR: path.resolve(__dirname, "out"),
+          PRELEGAL_DB_PATH: path.resolve(__dirname, "../backend/data/e2e.db"),
+        },
+        url: `${BASE_URL}/api/health`,
+        reuseExistingServer: !process.env.CI,
+        timeout: 120_000,
+      },
 });

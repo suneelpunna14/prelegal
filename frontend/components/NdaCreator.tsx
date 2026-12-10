@@ -2,6 +2,7 @@
 
 import { useState, useSyncExternalStore } from "react";
 import { defaultNdaValues, fillCoverPage, unsupportedPdfCharacters, validateNda, type NdaValues } from "@/lib/nda";
+import { ErrorAlert, focusFirstInvalid, submitButtonClass } from "./FormField";
 import { NdaForm } from "./NdaForm";
 import { NdaPreview } from "./NdaPreview";
 
@@ -59,9 +60,8 @@ export function NdaCreator({ coverPageTemplate, standardTerms }: NdaCreatorProps
     setError(null);
     if (errorCount > 0) {
       setShowErrors(true);
-      // Once the errors have rendered, focus the first invalid field on the page
-      // (read from the DOM so it follows the visual order and the latest render).
-      requestAnimationFrame(() => document.querySelector<HTMLElement>('form [aria-invalid="true"]')?.focus());
+      // Read from the DOM so focus follows the visual order and the latest render.
+      focusFirstInvalid(() => document.querySelector("form"));
       return;
     }
     setDownloading(true);
@@ -89,39 +89,43 @@ export function NdaCreator({ coverPageTemplate, standardTerms }: NdaCreatorProps
 
   return (
     <div className="grid flex-1 gap-6 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
-      <aside className="lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto lg:pr-2">
+      {/* On large screens both columns fit the viewport (leaving room for the app header, page title and
+          main padding) and scroll on their own; the preview card takes whatever height the banners leave. */}
+      <aside className="lg:max-h-[calc(100dvh-var(--header-h)-var(--page-title-h)-3rem)] lg:overflow-y-auto lg:pr-2">
         <NdaForm values={effectiveValues} onChange={handleChange} errors={showErrors ? errors : undefined} />
       </aside>
 
-      <section className="flex min-h-0 flex-col gap-3">
+      <section className="flex min-h-0 flex-col gap-3 lg:max-h-[calc(100dvh-var(--header-h)-var(--page-title-h)-3rem)]">
         <div className="flex items-center justify-between gap-4">
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-zinc-500">Preview</h2>
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-navy">Preview</h2>
           <button
             type="button"
             onClick={downloadPdf}
             disabled={downloading}
-            className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-500 disabled:cursor-wait disabled:opacity-60"
+            className={submitButtonClass}
           >
             {downloading ? "Preparing PDF…" : "Download PDF"}
           </button>
         </div>
         {showErrors && errorCount > 0 && (
-          <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+          <ErrorAlert>
             Complete {errorCount === 1 ? "1 required field" : `${errorCount} required fields`} before downloading the PDF.
-          </p>
+          </ErrorAlert>
         )}
-        {error && (
-          <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
-            {error}
-          </p>
-        )}
+        {error && <ErrorAlert>{error}</ErrorAlert>}
         {unsupported.length > 0 && (
           <p role="status" className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800">
             The PDF can’t display these characters yet, so they will print as empty boxes:{" "}
             <span className="font-medium">{unsupported.join(" ")}</span>. Latin, Greek and Cyrillic text is supported.
           </p>
         )}
-        <div className="rounded-lg border border-zinc-200 bg-white p-8 shadow-sm lg:max-h-[calc(100vh-10rem)] lg:overflow-y-auto sm:p-12">
+        {/* Focusable so keyboard users can scroll the preview pane. */}
+        <div
+          role="region"
+          aria-label="Agreement preview"
+          tabIndex={0}
+          className="rounded-lg border border-gray-200 border-t-4 border-t-primary bg-white p-8 shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary lg:min-h-0 lg:flex-1 lg:overflow-y-auto sm:p-12"
+        >
           <NdaPreview coverPage={coverPage} standardTerms={standardTerms} />
         </div>
       </section>

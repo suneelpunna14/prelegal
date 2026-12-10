@@ -1,0 +1,5 @@
+* text=auto
+# Shell scripts and the Dockerfile run on Linux/macOS, so they must keep LF endings.
+*.sh text eol=lf
+Dockerfile text eol=lf
+*.ps1 text eol=crlf
