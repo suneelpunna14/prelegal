@@ -21,7 +21,9 @@ If a `.env` file exists in the project root it is passed to the container (use p
 
 The AI assistant needs an API key. Copy `.env.example` to `.env` and set either `OPENROUTER_API_KEY` ([OpenRouter](https://openrouter.ai), the default) or `OPENAI_API_KEY` (OpenAI directly; optionally `OPENAI_MODEL`, default `gpt-5.4-mini`). Without a key the app still runs, but the assistant answers that it is not configured.
 
-Sign-in is temporary for now: enter a name and email to get into the app. No password is checked and nothing is sent to the server.
+Create an account at **/signup/** (name, email and a password of at least 8 characters) and sign in at **/login/**. Every draft is saved to your account as you chat: **My documents** (/documents/) lists them, and opening one continues it at /draft/?id=N. Accounts and documents last until the container restarts, because the database is recreated each time. When serving over HTTPS, set `PRELEGAL_COOKIE_SECURE=1` in `.env` so the session cookie is only sent over HTTPS.
+
+Prelegal produces drafts that need legal review: it is not a law firm and does not give legal advice.
 
 ## Project layout
 

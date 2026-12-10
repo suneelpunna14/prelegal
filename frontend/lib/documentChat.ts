@@ -6,6 +6,8 @@
  */
 
 import type { ChatMessage } from "./chat";
+import { ApiError } from "./http";
+import { authedRequest } from "./session";
 
 export const GREETING =
   "Hi! I'll help you draft a legal agreement, such as an NDA, a cloud service agreement or a data processing agreement. What would you like to put in place, and with whom?";
@@ -18,8 +20,6 @@ export interface ChatTurn {
   updates: Record<string, unknown> | null;
 }
 
-export class ChatRequestError extends Error {}
-
 const COULD_NOT_RESPOND = "The assistant could not respond. Please try again.";
 
 /**
@@ -30,29 +30,23 @@ export const MAX_HISTORY = 40;
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
 
-/** Asks the assistant for its next message, given the conversation so far and the document as it stands. */
+/**
+ * Asks the assistant for its next message, given the conversation so far and the
+ * document as it stands. Throws ApiError with a message for the user; a 401 also
+ * signs the user out (the session ended, e.g. the server restarted).
+ */
 export async function requestTurn(
   messages: ChatMessage[],
   documentType: string | null,
   values: object,
   today: string,
 ): Promise<ChatTurn> {
-  let response: Response;
-  try {
-    response = await fetch("/api/chat", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ messages: messages.slice(-MAX_HISTORY), documentType, values, today }),
-    });
-  } catch {
-    throw new ChatRequestError("Could not reach the assistant. Check your connection and try again.");
-  }
-  const data: unknown = await response.json().catch(() => null);
-  if (!response.ok) {
-    // FastAPI errors are {"detail": "..."}; validation errors carry a list instead of a string.
-    const detail = isObject(data) ? data.detail : undefined;
-    throw new ChatRequestError(typeof detail === "string" ? detail : COULD_NOT_RESPOND);
-  }
+  const data = await authedRequest<unknown>("/api/chat", {
+    method: "POST",
+    body: { messages: messages.slice(-MAX_HISTORY), documentType, values, today },
+    networkError: "Could not reach the assistant. Check your connection and try again.",
+    fallbackError: COULD_NOT_RESPOND,
+  });
   if (
     !isObject(data) ||
     typeof data.reply !== "string" ||
@@ -60,7 +54,7 @@ export async function requestTurn(
     !(typeof data.documentType === "string" || data.documentType === null) ||
     !(isObject(data.updates) || data.updates === null)
   ) {
-    throw new ChatRequestError(COULD_NOT_RESPOND);
+    throw new ApiError(502, COULD_NOT_RESPOND);
   }
   return { reply: data.reply, documentType: data.documentType, updates: data.updates };
 }

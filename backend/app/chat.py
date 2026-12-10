@@ -25,6 +25,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from app import document_chat, nda_chat
+from app.auth import current_user
 from app.documents import MUTUAL_NDA, Catalog, DocumentSpec
 from app.drafting import DraftTurn, IsoDate
 from app.llm import MAX_MESSAGE_LENGTH, ChatMessage, LlmClient, LlmError, LlmNotConfigured, get_llm
@@ -175,7 +176,8 @@ def create_chat_router() -> APIRouter:
     router = APIRouter()
 
     # A sync def: FastAPI runs it in a worker thread, so the blocking LLM calls do not stall the server.
-    @router.post("/chat")
+    # Signed-in users only (current_user runs first, so a signed-out request never reaches the LLM).
+    @router.post("/chat", dependencies=[Depends(current_user)])
     def chat(req: ChatRequest, request: Request, llm: Annotated[LlmClient, Depends(get_llm)]) -> ChatResponse:
         try:
             return respond(llm, request.app.state.catalog, req)

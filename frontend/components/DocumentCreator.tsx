@@ -5,8 +5,19 @@ import type { ChatMessage } from "@/lib/chat";
 import { todayIso } from "@/lib/dates";
 import { GREETING, requestTurn } from "@/lib/documentChat";
 import type { DocumentTemplate } from "@/lib/documents";
-import { applyUpdates, coverPageOf, missingOf, pdfFileName, startDraft, textsOf, withTodaysDate, type Draft } from "@/lib/drafts";
+import {
+  applyUpdates,
+  coverPageOf,
+  draftTitle,
+  missingOf,
+  pdfFileName,
+  startDraft,
+  textsOf,
+  withTodaysDate,
+  type Draft,
+} from "@/lib/drafts";
 import { unsupportedPdfCharacters } from "@/lib/pdfFont";
+import { useDocumentSaver } from "@/lib/savedDocuments";
 import { ChatPanel } from "./ChatPanel";
 import { DocumentPreview } from "./DocumentPreview";
 import { ErrorAlert, submitButtonClass } from "./FormField";
@@ -38,14 +49,38 @@ function nextDraft(draft: Draft | null, documentType: string | null, updates: un
   return template ? applyUpdates(startDraft(template), updates) : draft;
 }
 
+/** A saved draft to continue: its record, the agreement and the conversation so far. */
+export interface SavedDraft {
+  id: number;
+  draft: Draft;
+  messages: ChatMessage[];
+}
+
+interface DocumentCreatorProps {
+  templates: DocumentTemplate[];
+  /** Continue this saved draft; without it, a new conversation starts. */
+  initial?: SavedDraft;
+  /** Called once a new draft has been saved for the first time, with its id. */
+  onCreated?: (id: number) => void;
+}
+
+const SAVE_MESSAGES = {
+  idle: "",
+  saving: "Saving…",
+  saved: "Saved to My documents",
+  error: "Couldn’t save. We’ll try again after the next reply.",
+} as const;
+
 /**
  * The drafting page: the assistant's chat on one side, and on the other the
  * agreement as it stands (or, until the assistant knows which one the user
- * needs, the documents it can draft) with a PDF download.
+ * needs, the documents it can draft) with a PDF download. Once a document is
+ * chosen, it is saved to the user's documents after every reply.
  */
-export function DocumentCreator({ templates }: { templates: DocumentTemplate[] }) {
+export function DocumentCreator({ templates, initial, onCreated }: DocumentCreatorProps) {
   const today = useToday();
-  const [draft, setDraft] = useState<Draft | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(initial?.draft ?? null);
+  const saver = useDocumentSaver(initial?.id ?? null, onCreated);
   const chatInput = useRef<HTMLTextAreaElement>(null);
   // Missing fields are shown only once the user has tried to download.
   const [showErrors, setShowErrors] = useState(false);
@@ -68,6 +103,17 @@ export function DocumentCreator({ templates }: { templates: DocumentTemplate[] }
       setError(null);
     }
     setDraft(next);
+    if (next) {
+      // Saved with today's date filled in, so the stored agreement matches the preview.
+      const filled = withTodaysDate(next, today);
+      void saver.save({
+        documentType: filled.template.definition.id,
+        title: draftTitle(filled),
+        values: filled.values,
+        messages: [...history, { role: "assistant", content: turn.reply }],
+        complete: missingOf(filled).length === 0,
+      });
+    }
     return turn.reply;
   }
 
@@ -113,20 +159,36 @@ export function DocumentCreator({ templates }: { templates: DocumentTemplate[] }
         {/* Same height as the Preview row, whose button sets it, so the two headings line up. */}
         <h2 className="flex min-h-9 items-center text-sm font-semibold uppercase tracking-wide text-navy">Assistant</h2>
         {/* Sending waits for hydration: the assistant needs today's date from the browser. */}
-        <ChatPanel greeting={GREETING} respond={respond} ready={today !== ""} inputRef={chatInput} />
+        <ChatPanel
+          greeting={GREETING}
+          respond={respond}
+          ready={today !== ""}
+          inputRef={chatInput}
+          initialMessages={initial?.messages}
+        />
       </aside>
 
       <section className="flex min-h-0 flex-col gap-3 lg:max-h-[calc(100dvh-var(--header-h)-var(--page-title-h)-3rem)]">
-        <div className="flex min-h-9 items-center justify-between gap-4">
+        <div className="flex min-h-9 flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <h2 className="text-sm font-semibold uppercase tracking-wide text-navy">
             {current ? `Preview: ${current.template.definition.name}` : "Documents I can draft"}
           </h2>
-          {current && (
-            <button type="button" onClick={downloadPdf} disabled={downloading} className={submitButtonClass}>
-              {downloading ? "Preparing PDF…" : "Download PDF"}
-            </button>
-          )}
+          <div className="ml-auto flex items-center gap-3">
+            {/* Announced politely; not role="status", which the warnings below use. */}
+            <p aria-live="polite" className={`text-xs ${saver.status === "error" ? "text-red-700" : "text-muted"}`}>
+              {SAVE_MESSAGES[saver.status]}
+            </p>
+            {current && (
+              <button type="button" onClick={downloadPdf} disabled={downloading} className={submitButtonClass}>
+                {downloading ? "Preparing PDF…" : "Download PDF"}
+              </button>
+            )}
+          </div>
         </div>
+        <p role="note" className="rounded-md border border-accent/60 bg-accent/10 px-3 py-2 text-sm text-navy">
+          <span className="font-semibold">Draft for review.</span> Documents created with Prelegal are drafts and are
+          subject to legal review. Have a qualified lawyer review them before you sign; Prelegal does not give legal advice.
+        </p>
         {showErrors && missing.length > 0 && (
           <ErrorAlert>
             Complete {missing.length === 1 ? "1 required field" : `${missing.length} required fields`} before downloading the PDF.

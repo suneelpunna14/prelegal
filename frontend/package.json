@@ -4,12 +4,12 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "next build && node scripts/flatten-export-segments.mjs",
     "lint": "eslint",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "next build && playwright test",
-    "test:all": "vitest run && next build && playwright test"
+    "test:e2e": "npm run build && playwright test",
+    "test:all": "vitest run && npm run build && playwright test"
   },
   "dependencies": {
     "@react-pdf/renderer": "^4.9.2",

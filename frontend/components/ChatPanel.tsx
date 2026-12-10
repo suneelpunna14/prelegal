@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from "react";
 import { MAX_MESSAGE_LENGTH, type ChatMessage } from "@/lib/chat";
+import { errorMessage } from "@/lib/http";
 import { ErrorAlert, inputClass, submitButtonClass } from "./FormField";
 
 interface ChatPanelProps {
@@ -16,6 +17,8 @@ interface ChatPanelProps {
   ready?: boolean;
   /** The message box, for a caller that wants to focus it (e.g. to send the user back to the chat). */
   inputRef?: RefObject<HTMLTextAreaElement | null>;
+  /** A conversation to continue (e.g. a saved draft's); otherwise it starts with the greeting. */
+  initialMessages?: ChatMessage[];
 }
 
 /**
@@ -25,8 +28,10 @@ interface ChatPanelProps {
  * message, even if the user clicked Send. Knows nothing about
  * documents: the caller decides what a reply does through `respond`.
  */
-export function ChatPanel({ greeting, respond, ready = true, inputRef }: ChatPanelProps) {
-  const [messages, setMessages] = useState<ChatMessage[]>([{ role: "assistant", content: greeting }]);
+export function ChatPanel({ greeting, respond, ready = true, inputRef, initialMessages }: ChatPanelProps) {
+  const [messages, setMessages] = useState<ChatMessage[]>(() =>
+    initialMessages?.length ? initialMessages : [{ role: "assistant", content: greeting }],
+  );
   const [input, setInput] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -57,7 +62,7 @@ export function ChatPanel({ greeting, respond, ready = true, inputRef }: ChatPan
       // Take the message back so the user can send it again as it is, or edit it.
       setMessages(messages);
       setInput(text);
-      setError(err instanceof Error && err.message ? err.message : "Something went wrong. Please try again.");
+      setError(errorMessage(err));
     } finally {
       setPending(false);
       textareaRef.current?.focus();

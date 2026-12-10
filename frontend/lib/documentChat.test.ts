@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fieldsTurn, ndaTurn, selectionTurn } from "@/test/turns";
-import { ChatRequestError, MAX_HISTORY, requestTurn } from "./documentChat";
+import { MAX_HISTORY, requestTurn } from "./documentChat";
+import { ApiError } from "./http";
 import { defaultNdaValues } from "./nda";
 
 describe("requestTurn", () => {
@@ -60,10 +61,15 @@ describe("requestTurn", () => {
     await expect(requestTurn(messages, null, {}, "2026-12-10")).rejects.toThrow("The assistant could not respond.");
   });
 
+  it("passes on that the session has ended (the session store then signs the user out)", async () => {
+    stubFetch(() => json(401, { detail: "Sign in to continue." }));
+    await expect(requestTurn(messages, null, {}, "2026-12-10")).rejects.toMatchObject({ status: 401, message: "Sign in to continue." });
+  });
+
   it("explains a network failure", async () => {
     stubFetch(() => Promise.reject(new TypeError("Failed to fetch")));
     const error = await requestTurn(messages, null, {}, "2026-12-10").catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(ChatRequestError);
+    expect(error).toBeInstanceOf(ApiError);
     expect((error as Error).message).toMatch(/could not reach the assistant/i);
   });
 
@@ -75,6 +81,6 @@ describe("requestTurn", () => {
     ["updates that are not an object", () => json(200, { ...selectionTurn(), updates: "x" })],
   ])("rejects a malformed success response (%s)", async (_name, impl) => {
     stubFetch(impl);
-    await expect(requestTurn(messages, null, {}, "2026-12-10")).rejects.toThrow(ChatRequestError);
+    await expect(requestTurn(messages, null, {}, "2026-12-10")).rejects.toThrow("The assistant could not respond.");
   });
 });
