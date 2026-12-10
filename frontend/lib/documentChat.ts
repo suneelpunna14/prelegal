@@ -6,6 +6,7 @@
  */
 
 import type { ChatMessage } from "./chat";
+import { expireSession } from "./session";
 
 export const GREETING =
   "Hi! I'll help you draft a legal agreement, such as an NDA, a cloud service agreement or a data processing agreement. What would you like to put in place, and with whom?";
@@ -49,6 +50,8 @@ export async function requestTurn(
   }
   const data: unknown = await response.json().catch(() => null);
   if (!response.ok) {
+    // The session ended (e.g. the server restarted): the app sends the user back to sign in.
+    if (response.status === 401) expireSession();
     // FastAPI errors are {"detail": "..."}; validation errors carry a list instead of a string.
     const detail = isObject(data) ? data.detail : undefined;
     throw new ChatRequestError(typeof detail === "string" ? detail : COULD_NOT_RESPOND);

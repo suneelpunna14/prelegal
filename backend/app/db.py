@@ -5,15 +5,41 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-SCHEMA = """
+# Timestamps are ISO 8601 UTC with milliseconds, e.g. 2026-12-10T09:30:00.000Z, so they sort as text.
+NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
+
+SCHEMA = f"""
 CREATE TABLE users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     email TEXT NOT NULL UNIQUE COLLATE NOCASE,
     name TEXT NOT NULL,
-    -- Empty until real sign up and sign in replace the temporary frontend sign-in.
-    password_hash TEXT,
-    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    -- app/auth.py: scrypt$n$r$p$salt$hash
+    password_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT ({NOW})
 );
+
+-- Signed-in browsers. The cookie holds a random token; only its SHA-256 is stored.
+CREATE TABLE sessions (
+    token_hash TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL DEFAULT ({NOW}),
+    expires_at TEXT NOT NULL
+);
+CREATE INDEX sessions_user ON sessions (user_id);
+
+-- Each user's drafts (app/saved_documents.py), saved after every assistant reply.
+CREATE TABLE saved_documents (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    document_type TEXT NOT NULL,
+    title TEXT NOT NULL,
+    values_json TEXT NOT NULL,
+    messages_json TEXT NOT NULL,
+    complete INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT ({NOW}),
+    updated_at TEXT NOT NULL DEFAULT ({NOW})
+);
+CREATE INDEX saved_documents_user ON saved_documents (user_id, updated_at DESC);
 """
 
 

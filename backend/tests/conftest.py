@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from app.config import Settings
 from app.main import create_app
+from tests.helpers import sign_up
 
 
 @pytest.fixture
@@ -31,3 +32,10 @@ def client(settings: Settings) -> Iterator[TestClient]:
     # Entering the client runs the app's startup (lifespan), which creates the database.
     with TestClient(create_app(settings)) as test_client:
         yield test_client
+
+
+@pytest.fixture
+def user_client(client: TestClient) -> TestClient:
+    """`client`, signed in as a new user."""
+    sign_up(client)
+    return client

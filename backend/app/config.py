@@ -23,6 +23,8 @@ class Settings:
     openai_model: str | None = None
     # The document types the assistant can draft (see app/documents.py).
     documents_path: Path = DEFAULT_DOCUMENTS_PATH
+    # Mark the session cookie Secure (HTTPS only). Off by default: the app is served on http://localhost.
+    cookie_secure: bool = False
 
 
 def get_settings() -> Settings:
@@ -33,6 +35,7 @@ def get_settings() -> Settings:
         openai_api_key=_env("OPENAI_API_KEY"),
         openai_model=_env("OPENAI_MODEL"),
         documents_path=Path(os.environ.get("PRELEGAL_DOCUMENTS_PATH", DEFAULT_DOCUMENTS_PATH)),
+        cookie_secure=(_env("PRELEGAL_COOKIE_SECURE") or "").lower() in {"1", "true", "yes"},
     )
 
 

@@ -88,3 +88,30 @@ export function textsOf(draft: Draft): string[] {
 export function pdfFileName(draft: Draft): string {
   return `${draft.template.definition.name.replace(/\s+/g, "-")}.pdf`;
 }
+
+/** The companies named so far, in party order (blank ones left out). */
+function companiesOf(draft: Draft): string[] {
+  const companies =
+    draft.kind === "nda"
+      ? [draft.values.party1.company, draft.values.party2.company]
+      : (draft.template.definition.parties ?? []).map((party) => draft.values[`${party.key}.company`] ?? "");
+  return companies.map((company) => company.trim()).filter(Boolean);
+}
+
+/** Longest title the backend accepts (MAX_TITLE in backend/app/saved_documents.py). */
+export const MAX_TITLE = 200;
+
+/** How the draft is listed in My documents, e.g. "Mutual Non-Disclosure Agreement: Acme Inc & Globex LLC". */
+export function draftTitle(draft: Draft): string {
+  const companies = companiesOf(draft);
+  const title = companies.length > 0 ? `${draft.template.definition.name}: ${companies.join(" & ")}` : draft.template.definition.name;
+  return title.length > MAX_TITLE ? `${title.slice(0, MAX_TITLE - 1)}…` : title;
+}
+
+/**
+ * A saved draft of `template`, reopened from its stored values. They are applied
+ * like the assistant's updates, so anything stale or malformed is ignored.
+ */
+export function restoreDraft(template: DocumentTemplate, values: unknown): Draft {
+  return applyUpdates(startDraft(template), values);
+}

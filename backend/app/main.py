@@ -7,10 +7,12 @@ from contextlib import asynccontextmanager
 from fastapi import APIRouter, FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 
+from app.auth import create_auth_router
 from app.chat import create_chat_router
 from app.config import Settings, get_settings
 from app.db import reset_db
 from app.documents import load_catalog
+from app.saved_documents import create_saved_documents_router
 
 logger = logging.getLogger(__name__)
 
@@ -22,7 +24,9 @@ def create_api_router() -> APIRouter:
     def health() -> dict[str, str]:
         return {"status": "ok"}
 
+    router.include_router(create_auth_router())
     router.include_router(create_chat_router())
+    router.include_router(create_saved_documents_router())
 
     # Registered last. Unknown API paths get a JSON 404 rather than the frontend's 404 page.
     @router.api_route("/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)

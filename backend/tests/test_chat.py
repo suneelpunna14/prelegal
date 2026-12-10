@@ -11,6 +11,7 @@ from app.llm import MAX_MESSAGE_LENGTH, LlmError, get_llm
 from app.main import create_app
 from app.nda_chat import NdaTurn, NdaValues, PartyUpdate
 from tests.fakes import FakeLlm, document_turn, nda_turn, selection_turn
+from tests.helpers import sign_up
 
 TODAY = "2026-12-10"
 CSA = "cloud-service-agreement"
@@ -43,7 +44,16 @@ def chat_client(settings: Settings, fake_llm: FakeLlm) -> Iterator[TestClient]:
     app = create_app(settings)
     app.dependency_overrides[get_llm] = lambda: fake_llm
     with TestClient(app) as test_client:
+        sign_up(test_client)
         yield test_client
+
+
+def test_signed_out_requests_are_refused_before_the_assistant_is_asked(chat_client: TestClient, fake_llm: FakeLlm) -> None:
+    chat_client.post("/api/auth/signout")
+    response = chat_client.post("/api/chat", json=body())
+    assert response.status_code == 401
+    assert response.json() == {"detail": "Sign in to continue."}
+    assert fake_llm.calls == []
 
 
 def body(**overrides: Any) -> dict[str, Any]:
@@ -225,9 +235,9 @@ def test_a_long_reply_keeps_its_follow_up_within_the_message_limit() -> None:
 # --- Errors and validation ---
 
 
-def test_without_an_api_key_it_answers_503(client: TestClient) -> None:
-    # The `client` fixture uses the real LlmClient with no key configured.
-    response = client.post("/api/chat", json=body())
+def test_without_an_api_key_it_answers_503(user_client: TestClient) -> None:
+    # The `user_client` fixture uses the real LlmClient with no key configured.
+    response = user_client.post("/api/chat", json=body())
     assert response.status_code == 503
     assert "OPENROUTER_API_KEY" in response.json()["detail"]
 
