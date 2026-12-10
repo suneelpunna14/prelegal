@@ -11,10 +11,9 @@ async function readTemplate(filename: string): Promise<string> {
 
 /**
  * Reads the Mutual NDA cover page and standard terms from the shared templates
- * directory. Cached so the page is prerendered with the template text baked in.
+ * directory. Called at build time, so the static export has the template text baked in.
  */
 export async function loadMutualNdaTemplates() {
-  "use cache";
   const [coverPage, standardTerms] = await Promise.all([
     readTemplate("Mutual-NDA-coverpage.md"),
     readTemplate("Mutual-NDA.md"),

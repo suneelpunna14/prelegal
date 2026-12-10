@@ -1,8 +1,28 @@
 @import "tailwindcss";
 
 :root {
-  --background: #f4f4f5;
-  --foreground: #18181b;
+  --background: #f3f7fa;
+  --foreground: #1b2636;
+  /* Heights of the app header and the page title, used to size scrolling panes. */
+  --header-h: 3.5rem;
+  --page-title-h: 4rem;
+}
+
+/* Prelegal color scheme. Contrast notes (on white):
+   - primary blue is ~3:1, so it is used for rings, borders and accents, never body text;
+     primary-dark is the readable blue for links.
+   - gray-text (#888) is ~3.5:1, so it is only for decorative lines and borders;
+     muted (~6:1) is the readable secondary text color, placeholders included.
+   - accent yellow is for highlights on navy, never text on white. */
+@theme {
+  --color-accent: #ecad0a;
+  --color-primary: #209dd7;
+  --color-primary-dark: #0e6a94;
+  --color-secondary: #753991;
+  --color-secondary-hover: #5e2c75;
+  --color-navy: #032147;
+  --color-gray-text: #888888;
+  --color-muted: #5f6368;
 }
 
 @theme inline {
@@ -16,6 +36,11 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--color-muted);
 }
 
 /* Rendered NDA preview: styled like the downloaded PDF. */
@@ -62,7 +87,7 @@ body {
   margin-right: 0.5rem;
 }
 .nda-document a {
-  color: #1d4ed8;
+  color: var(--color-primary-dark);
 }
 .nda-document label {
   display: block;
@@ -86,5 +111,5 @@ body {
 .nda-page-break {
   margin: 2.5rem 0;
   border: 0;
-  border-top: 2px dashed #d4d4d8;
+  border-top: 2px dashed var(--color-gray-text);
 }

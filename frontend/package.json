@@ -5,12 +5,11 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "playwright test",
-    "test:all": "vitest run && playwright test"
+    "test:e2e": "next build && playwright test",
+    "test:all": "vitest run && next build && playwright test"
   },
   "dependencies": {
     "@react-pdf/renderer": "^4.9.2",
