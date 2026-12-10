@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, render, screen, within } from "@testing-library/react";
+import { createRef } from "react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { ChatMessage } from "@/lib/chat";
@@ -117,5 +118,38 @@ describe("ChatPanel", () => {
     expect(await within(log()).findByText('<img src=x onerror="alert(1)">')).toBeInTheDocument();
     expect(log()).toHaveTextContent("<b>bold</b>");
     expect(log().querySelector("img, b")).toBeNull();
+  });
+
+  it("puts the cursor back in the message box once the reply arrives, even after clicking Send", async () => {
+    const user = userEvent.setup();
+    const reply = deferred<string>();
+    render(<ChatPanel greeting="Hi" respond={vi.fn().mockReturnValue(reply.promise)} />);
+
+    await user.type(box(), "Acme and Globex");
+    await user.click(sendButton());
+    expect(box()).not.toHaveFocus();
+
+    await act(async () => reply.resolve("Who signs for Acme?"));
+    expect(box()).toHaveFocus();
+  });
+
+  it("puts the cursor back in the message box after an error too", async () => {
+    const user = userEvent.setup();
+    render(<ChatPanel greeting="Hi" respond={vi.fn().mockRejectedValue(new Error("Down"))} />);
+    await user.type(box(), "hello");
+    await user.click(sendButton());
+    expect(await screen.findByRole("alert")).toHaveTextContent("Down");
+    expect(box()).toHaveFocus();
+  });
+
+  it("focuses through the caller's ref when one is given", async () => {
+    const user = userEvent.setup();
+    const ref = createRef<HTMLTextAreaElement>();
+    render(<ChatPanel greeting="Hi" respond={vi.fn().mockResolvedValue("ok")} inputRef={ref} />);
+    expect(ref.current).toBe(box());
+    await user.type(box(), "hello");
+    await user.click(sendButton());
+    await within(log()).findByText("ok");
+    expect(box()).toHaveFocus();
   });
 });
