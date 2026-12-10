@@ -156,6 +156,8 @@ Rules:
 - Ask about one or two things at a time, in a friendly, brief way (one to three sentences).
 - In "updates", set only the fields the user has just given or confirmed; use null for every other \
 field. Use "" only when the user asks to clear a field. For a party, set only the sub-fields that change.
+- When the user names the companies, set party1.company and party2.company right away (the first \
+one named is party1) without asking them to confirm the spelling.
 - Never invent names, companies, addresses or dates. If an answer is unclear, ask.
 - Resolve relative dates ("next Monday") against today's date.
 - If the user asks for a term outside {min_years}-{max_years} years, explain the limit and suggest \
@@ -261,7 +263,7 @@ def create_nda_chat_router() -> APIRouter:
             turn = llm.structured(build_messages(req), NdaTurn)
         except LlmNotConfigured:
             raise HTTPException(
-                status_code=503, detail="The AI assistant is not configured. Set OPENROUTER_API_KEY and restart."
+                status_code=503, detail="The AI assistant is not configured. Set OPENROUTER_API_KEY or OPENAI_API_KEY and restart."
             ) from None
         except LlmError:
             raise HTTPException(status_code=502, detail=COULD_NOT_RESPOND) from None

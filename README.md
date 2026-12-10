@@ -19,7 +19,7 @@ powershell -ExecutionPolicy Bypass -File scripts\stop-windows.ps1
 
 If a `.env` file exists in the project root it is passed to the container (use plain `KEY=value` lines). The SQLite database is created from scratch every time the container starts.
 
-The AI assistant needs an [OpenRouter](https://openrouter.ai) API key. Copy `.env.example` to `.env` and set `OPENROUTER_API_KEY`. Without it the app still runs, but the assistant answers that it is not configured.
+The AI assistant needs an API key. Copy `.env.example` to `.env` and set either `OPENROUTER_API_KEY` ([OpenRouter](https://openrouter.ai), the default) or `OPENAI_API_KEY` (OpenAI directly; optionally `OPENAI_MODEL`, default `gpt-5.4-mini`). Without a key the app still runs, but the assistant answers that it is not configured.
 
 Sign-in is temporary for now: enter a name and email to get into the app. No password is checked and nothing is sent to the server.
 

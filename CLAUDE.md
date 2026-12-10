@@ -24,6 +24,8 @@ When writing code to make calls to LLMs, use your Cerebras skill to use LiteLLM 
 
 The OPENROUTER_API_KEY goes in the .env file in the project root (gitignored, plain `KEY=value` lines). The start scripts pass it to the container with `--env-file`; it is never baked into the image.
 
+The user also chose to support OpenAI directly: when there is no OPENROUTER_API_KEY, `OPENAI_API_KEY` (and optional `OPENAI_MODEL`, default `gpt-5.4-mini`) is used instead, still through LiteLLM with Structured Outputs (`choose_provider` in `backend/app/llm.py`). The user's local `.env` currently uses OpenAI.
+
 ## Technical design
 
 The entire project should be packaged into a Docker container.  
@@ -70,7 +72,7 @@ Updated 2026-12-10 after PL-6.
   - Frontend routes: `/` redirects; `/login/` is a temporary sign-in (name and email, no password, stored in localStorage by `frontend/lib/session.ts`; not a security boundary); `/nda/` is inside `AppShell` (`frontend/app/(app)/`), which sends signed-out users to `/login/`.
   - Multi-stage `Dockerfile` (Node build, Python 3.12 runtime, port 8000) and the start/stop scripts.
 - PL-6: AI chat for the Mutual NDA (replaced the form):
-  - `backend/app/llm.py`: generic structured-output client (LiteLLM, OpenRouter, Cerebras); `get_llm` dependency, faked in tests. `OPENROUTER_API_KEY` in `app/config.py`; without it the chat answers 503.
+  - `backend/app/llm.py`: generic structured-output client (LiteLLM; OpenRouter/Cerebras, or OpenAI as the fallback provider); `get_llm` dependency, faked in tests. Keys in `app/config.py`; with neither key the chat answers 503.
   - `backend/app/nda_chat.py`: stateless `POST /api/nda/chat` (conversation + current values + browser's date in; reply + field updates out, `null` = unchanged), system prompt, and clean-up of the model's output.
   - `frontend/components/ChatPanel.tsx` (generic chat UI) and `frontend/lib/ndaChat.ts` (request, greeting, `applyNdaUpdates`). Another document type needs its own schema/prompt module and glue like these.
 
