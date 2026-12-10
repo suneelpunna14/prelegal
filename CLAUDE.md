@@ -61,25 +61,30 @@ These are Tailwind theme tokens in `frontend/app/globals.css`: `accent`, `primar
 
 ## Implementation status
 
-Updated 2026-12-10 after PL-6.
+Updated 2026-12-10 after PL-7.
 
 **Done**
 - PL-2: Common Paper templates in `templates/` and `catalog.json`.
-- PL-4: Mutual NDA creator: form, live preview, client-side PDF download (`frontend/components/Nda*`, `frontend/lib/nda.ts`).
+- PL-4: Mutual NDA creator: live preview, client-side PDF download, cover page filling and validation (`frontend/lib/nda.ts`). Its form was replaced by the AI chat in PL-6; its page became the generic drafting page in PL-7.
 - PL-5: V1 foundation:
   - `backend/`: FastAPI app (`app/main.py`) with `GET /api/health`, JSON 404s under `/api`, and the static frontend for all other paths. Settings via `PRELEGAL_DB_PATH` and `PRELEGAL_STATIC_DIR` (`app/config.py`).
   - SQLite (`app/db.py`, stdlib `sqlite3`): recreated on every start; `users` table with `id`, `email` (unique, case-insensitive), `name`, nullable `password_hash`, `created_at`. Nothing writes to it yet.
-  - Frontend routes: `/` redirects; `/login/` is a temporary sign-in (name and email, no password, stored in localStorage by `frontend/lib/session.ts`; not a security boundary); `/nda/` is inside `AppShell` (`frontend/app/(app)/`), which sends signed-out users to `/login/`.
+  - Frontend routes: `/` redirects; `/login/` is a temporary sign-in (name and email, no password, stored in localStorage by `frontend/lib/session.ts`; not a security boundary); app pages are inside `AppShell` (`frontend/app/(app)/`), which sends signed-out users to `/login/`.
   - Multi-stage `Dockerfile` (Node build, Python 3.12 runtime, port 8000) and the start/stop scripts.
 - PL-6: AI chat for the Mutual NDA (replaced the form):
   - `backend/app/llm.py`: generic structured-output client (LiteLLM; OpenRouter/Cerebras, or OpenAI as the fallback provider); `get_llm` dependency, faked in tests. Keys in `app/config.py`; with neither key the chat answers 503.
-  - `backend/app/nda_chat.py`: stateless `POST /api/nda/chat` (conversation + current values + browser's date in; reply + field updates out, `null` = unchanged), system prompt, and clean-up of the model's output.
-  - `frontend/components/ChatPanel.tsx` (generic chat UI) and `frontend/lib/ndaChat.ts` (request, greeting, `applyNdaUpdates`). Another document type needs its own schema/prompt module and glue like these.
+  - `frontend/components/ChatPanel.tsx` (generic chat UI; focus returns to the message box after each answer) and `frontend/lib/chat.ts` (`ChatMessage` type, message length limit).
+  - Keys go in `.env` (template: `.env.example`). The chat only works where FastAPI serves `/api` (port 8000: Docker or the built `out/`); the Next dev server on port 3000 has no `/api`.
+- PL-7: every document type, in one chat at `/draft/` (`/nda/` redirects there):
+  - `documents.json` (repo root, read by the backend and the frontend build): each type's id, name, summary, template files, two parties and fields (`text`/`longtext`/`date`, required or not, `"default": "today"`). The Mutual NDA entry has no fields: it keeps its own schema and cover page template. Adding a document type = a template plus an entry here.
+  - `backend/app/chat.py`: stateless `POST /api/chat` (conversation + `documentType` (null at first) + its values + browser's date in; reply + `documentType` + updates out). With no type, a selection call picks one (or explains it is unsupported and offers the closest) and the same request then drafts it from fresh values; a drafting turn can `switchTo` another supported type (fresh values). While required fields are missing, a reply always ends with a question (prompt rule, plus a server-added "Next, could you tell me the …?").
+  - `app/nda_chat.py` (NDA schema/prompt/clean-up), `app/document_chat.py` (any field-list document: the model returns `[{field, value}]`), `app/documents.py` (loads `documents.json`; party details become fields `<party>.company|name|title|noticeAddress`), `app/drafting.py` (shared limits, dates, prompt rules).
+  - Frontend: `lib/documentChat.ts` (request, greeting), `lib/documents.ts` (field-list documents: merge updates, missing fields, `generateCoverPage`), `lib/drafts.ts` (NDA or field-list draft behind one API), `lib/markdown.ts` (shared `marked` with indented code off: the DPA indents sub-clauses), `lib/dates.ts`, `lib/pdfFont.ts`, `components/DocumentCreator.tsx` (chat + preview or the list of documents), `DocumentPreview.tsx`, `DocumentPdf.tsx`.
 
 **Not built yet**
-- The other document types in `catalog.json`.
 - Real sign up and sign in against the `users` table, and saving documents.
 
 **Testing**
 - Frontend: `npm test` (Vitest); `npm run test:e2e` builds and runs Playwright against the FastAPI-served build on port 8000 (`E2E_DEV=1` for the dev server).
 - Backend: `cd backend && uv run pytest`.
+- No test calls the real LLM: pytest overrides `get_llm` with a fake, Vitest stubs `fetch`, and Playwright mocks `POST /api/chat` with `page.route` (its backend runs with both keys blank). Shared assistant-turn fixtures are in `frontend/test/turns.ts` and `backend/tests/fakes.py`. Details: `frontend/TESTING.md`.

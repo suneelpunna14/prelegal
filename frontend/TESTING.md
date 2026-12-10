@@ -7,7 +7,7 @@
 | `npm test` | Vitest: unit, component and PDF tests (~15–20 s) |
 | `npm run test:e2e` | Builds the static export, then runs Playwright end-to-end tests in Chromium (desktop and mobile viewports) against it, served by the FastAPI backend |
 | `npm run test:all` | Both of the above |
-| `cd ../backend && uv run pytest` | Backend unit and integration tests, including the chat endpoint with the LLM faked (`tests/test_nda_chat.py`, `tests/test_llm.py`) |
+| `cd ../backend && uv run pytest` | Backend unit and integration tests, including the chat endpoint with the LLM faked (`tests/test_chat.py`, `tests/test_nda_chat.py`, `tests/test_document_chat.py`, `tests/test_documents.py`, `tests/test_llm.py`) |
 | `npm run lint` / `npx tsc --noEmit` / `npm run build` | Static checks and production build |
 
 First-time setup for end-to-end tests: `npx playwright install chromium`, and [uv](https://docs.astral.sh/uv/) for the backend.
@@ -16,7 +16,7 @@ Playwright reuses a server already answering on port 8000 (for example the Docke
 server on port 3000 instead, run `E2E_DEV=1 npx playwright test`.
 
 No automated test calls the real LLM. Vitest stubs `fetch`, and the end-to-end tests answer
-`POST /api/nda/chat` with `page.route`; the backend they start runs with `OPENROUTER_API_KEY=""`,
+`POST /api/chat` with `page.route`; the backend they start runs with `OPENROUTER_API_KEY=""`,
 so one test checks the real "not configured" answer (it skips itself if a reused server has a key).
 
 Node v23.4.0 has a bug where `TextDecoder("ascii").decode()` returns a Buffer, which stops
@@ -27,23 +27,31 @@ bug is detected; browsers are unaffected. Prefer a current LTS release of Node.
 
 | File | Scope |
 |---|---|
-| `lib/nda.test.ts` | Cover page filling: every placeholder, 1–10 year terms and pluralisation, exactly one option checked per term group, both parties and blank parties, signature/date rows left blank, whitespace-only and multi-line input, Windows line endings, non-ASCII text, Markdown/HTML injection (links, headings, lists, code, emphasis, images, raw HTML), template-drift detection. Date validation (malformed, impossible, out-of-range years) and formatting without "Invalid Date". Required-field validation. Detection of characters the PDF font can't draw |
+| `lib/nda.test.ts` | Cover page filling: every placeholder, 1–10 year terms and pluralisation, exactly one option checked per term group, both parties and blank parties, signature/date rows left blank, whitespace-only and multi-line input, Windows line endings, non-ASCII text, Markdown/HTML injection (links, headings, lists, code, emphasis, images, raw HTML), template-drift detection. Required-field validation |
+| `lib/dates.test.ts` | Date validation (malformed, impossible, out-of-range years), formatting without "Invalid Date", today in local time |
+| `lib/documents.test.ts` | Field-list documents: party details become fields, dates follow today until set, missing required fields named by label, the assistant's updates merged with unknown keys, wrong types, over-long text and invalid dates ignored. Generated cover page: key terms, signature table, placeholders for blank required fields and "None." for optional ones, user input escaped |
+| `lib/drafts.test.ts` | A draft of the NDA or of a field-list document: starting values, updates, today's date, cover page, missing fields, PDF file name |
+| `lib/markdown.test.ts` | Indented text never becomes a code block; escaping user input |
+| `lib/pdfFont.test.ts` | Detection of characters the PDF font can't draw |
 | `lib/session.test.ts` | Temporary sign-in: name and email validation, stored session parsing (malformed or tampered values count as signed out), save trims input, clear, blocked storage, `useSession` follows this tab and other tabs, stays stable between renders, and reports "loading" while prerendering so pages never redirect before the browser has been checked |
-| `components/LoginForm.test.tsx` | No errors before submitting, errors and focus on the first invalid field, errors clear as fields are fixed, Enter submits and goes to `/nda/`, blocked-storage message, already signed-in users (including from another tab) are sent on |
+| `components/LoginForm.test.tsx` | No errors before submitting, errors and focus on the first invalid field, errors clear as fields are fixed, Enter submits and goes to `/draft/`, blocked-storage message, already signed-in users (including from another tab) are sent on |
 | `components/AppShell.test.tsx` | Signed-out visitors are redirected without seeing the page, header shows the brand and user, Sign out clears the session, sign-out in another tab, prerendered HTML holds no page content |
-| `components/HomeRedirect.test.tsx` | `/` sends visitors to `/login/` or `/nda/` |
+| `components/HomeRedirect.test.tsx` | `/` sends visitors to `/login/` or `/draft/` |
+| `components/RedirectTo.test.tsx` | The old `/nda/` page's redirect |
 | `components/FormField.test.tsx` | Shared labelled field: hint, required mark, error with its id |
-| `lib/templates.test.ts` | Templates load from `../templates`, line endings normalised, every placeholder the form fills still exists |
-| `components/NdaPdf.test.tsx` | Generated PDF text, extracted with pdfjs: every entered value present, term checkboxes, HTML entities decoded, template tags and Markdown escapes removed, standard terms complete and on a later page, defaults-only PDF. Embedded font draws Polish, Cyrillic, Greek, Vietnamese text and common symbols (and not CJK, which the form warns about) |
-| `lib/ndaChat.test.ts` | Merging the assistant's updates: null leaves a field alone, "" clears it, party fields merge one by one, wrong types, unknown options, years outside 1–10 and invalid dates are ignored, inputs never mutated. The request: body (messages, values, today), only the latest 40 messages sent, server error text shown, generic text for list-shaped errors, network failure, malformed or empty replies rejected |
-| `components/ChatPanel.test.tsx` | Greeting shown, sends the whole conversation and shows the reply, Enter sends and Shift+Enter adds a line, empty messages not sent, "thinking" state and one message at a time, on failure the error is shown and the message is given back to retry, waits until ready, messages shown as text (no HTML) |
-| `components/NdaPreview.test.tsx` | Cover page + standard terms rendered, checked state of term boxes, user input shown as text (no `img`/`script`/`b` elements), Common Paper link |
-| `components/NdaCreator.test.tsx` | Chat (fetch stubbed): greeting without a request, request carries the conversation, values and today's date, the assistant's updates fill the preview, a failed answer leaves the agreement unchanged. Effective date defaults to the *local* date (including late evening), rolls over at midnight, keeps a date the assistant set, ignores an invalid one. Download blocked until required fields are complete, naming the missing fields and returning focus to the chat; the warning updates as the assistant fills fields. Unsupported-character warning. Download filename, contents and font registration, busy state, error message and retry |
-| `e2e/login.spec.ts` | Real browser: `/` and `/nda/` send signed-out visitors to sign in, validation and focus, sign in, stay signed in across reloads, sign out, keyboard-only sign-in, no horizontal scrolling, `/api/health`, 404 page for unknown paths, pages without a trailing slash redirect |
-| `e2e/nda-creator.spec.ts` | Real browser (signed in), with the assistant's answers mocked: greeting, today's date and user in the header with no console errors, a conversation fills every field in the preview (and each request carries the growing history), downloaded PDF contains the agreed terms, incomplete agreement blocked with the missing fields named, "not configured" message from the real backend with the message kept, Polish/Cyrillic/Greek names in the downloaded PDF (font served from `/fonts`), CJK warning, hostile input in messages and fields stays inert, keyboard-only chat, no horizontal scrolling on desktop and mobile |
+| `lib/templates.test.ts` | All 11 document types load from `../documents.json` with their templates from `../templates`, only the NDA has a cover page template, the others have two parties and required fields, line endings normalised, every placeholder the NDA cover page fills still exists |
+| `components/DocumentPdf.test.tsx` | Generated PDF text, extracted with pdfjs: every entered value present, term checkboxes, HTML entities decoded, template tags and Markdown escapes removed, standard terms complete and on a later page, defaults-only PDF. Embedded font draws Polish, Cyrillic, Greek, Vietnamese text and common symbols (and not CJK, which the form warns about). A generated cover page with the standard terms on a later page and no template markup |
+| `lib/ndaChat.test.ts` | Merging the assistant's updates: null leaves a field alone, "" clears it, party fields merge one by one, wrong types, unknown options, years outside 1–10 and invalid dates are ignored, inputs never mutated |
+| `lib/documentChat.test.ts` | The request: body (messages, document type, values, today), turns with and without a document, only the latest 40 messages sent, server error text shown, generic text for list-shaped errors, network failure, malformed or empty replies rejected |
+| `components/ChatPanel.test.tsx` | Greeting shown, sends the whole conversation and shows the reply, Enter sends and Shift+Enter adds a line, empty messages not sent, "thinking" state and one message at a time, on failure the error is shown and the message is given back to retry, waits until ready, messages shown as text (no HTML), focus back in the message box after a reply or an error (also through the caller's ref) |
+| `components/DocumentPreview.test.tsx` | Cover page + standard terms rendered, checked state of term boxes, user input shown as text (no `img`/`script`/`b` elements), Common Paper link, a generated cover page with the template's sections and no code blocks |
+| `components/DocumentCreator.test.tsx` | Chat (fetch stubbed): greeting and the list of documents without a request; requests carry no document until the assistant chooses one, then its type and values; the NDA and a generated document fill the preview; switching documents starts afresh and keeps the conversation; unknown types ignored; a failed answer leaves the agreement unchanged; focus returns to the chat. Effective date defaults to the *local* date (including late evening), rolls over at midnight, keeps a date the assistant set, ignores an invalid one. Download blocked until required fields are complete, naming the missing fields (NDA labels and field labels) and returning focus to the chat; the warning updates as the assistant fills fields. Unsupported-character warning. Download file name, title, contents and font registration (NDA and a generated document), busy state, error message and retry |
+| `e2e/login.spec.ts` | Real browser: `/` and `/draft/` send signed-out visitors to sign in, validation and focus, sign in, stay signed in across reloads, sign out, keyboard-only sign-in, no horizontal scrolling, `/api/health`, 404 page for unknown paths, pages without a trailing slash redirect |
+| `e2e/document-creator.spec.ts` | Real browser (signed in), with the assistant's answers mocked: greeting, the documents it can draft and user in the header with no console errors, `/nda/` redirects to `/draft/`, an unsupported request answered with the closest document, a conversation fills every NDA field in the preview (and each request carries the growing history and the chosen document), downloaded NDA PDF contains the agreed terms, a Cloud Service Agreement drafted and downloaded with its generated cover page, incomplete agreement blocked with the missing fields named, "not configured" message from the real backend with the message kept, Polish/Cyrillic/Greek names in the downloaded PDF (font served from `/fonts`), CJK warning, hostile input in messages and fields stays inert (NDA and generated cover page), focus back in the message box after clicking Send, keyboard-only chat, no horizontal scrolling on desktop and mobile |
 
-Shared helpers: `test/pdfText.ts` extracts text from a PDF for assertions; `test/ndaUpdates.ts`
-builds assistant turns (`ndaTurn`, `NO_UPDATES`) for the unit and end-to-end tests.
+Shared helpers: `test/pdfText.ts` extracts text from a PDF for assertions; `test/turns.ts`
+builds assistant turns (`ndaTurn`, `fieldsTurn`, `selectionTurn`, `NO_UPDATES`) for the unit and
+end-to-end tests; `test/templates.ts` loads one document type's templates.
 
 ## Manual test plan
 
@@ -91,11 +99,11 @@ PDFs rendered and inspected visually.
 
 ### Open
 
-6. **PDF silently drops unsupported Markdown blocks** (`components/NdaPdf.tsx:40`). No effect on
+6. **PDF silently drops unsupported Markdown blocks** (`components/DocumentPdf.tsx`, `Block`). No effect on
    the current templates, but a future template edit could lose text from the PDF only.
-7. **Templates are read from `process.cwd()/../templates` at build time** (`lib/templates.ts:5`).
-   The Dockerfile copies `templates/` next to `frontend/` for the build; running `next build`
-   anywhere else needs the same layout.
+7. **Templates are read from `process.cwd()/..` at build time** (`lib/templates.ts`).
+   The Dockerfile copies `templates/` and `documents.json` next to `frontend/` for the build;
+   running `next build` anywhere else needs the same layout.
 8. **Unbroken long strings overflow PDF table cells** (verified, M6). Low impact: real emails
    wrap at hyphens and dots.
 9. **No PDF font for Chinese, Japanese, Korean, Hebrew, Arabic, Indic scripts or emoji.** These
